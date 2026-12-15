@@ -93,7 +93,9 @@ pub struct Update {
     pub download_url: Option<String>,
 }
 
-/// What update_install did, over IPC.
+/// What update_install did, over IPC. Only Windows installs, so elsewhere
+/// only Unsupported is ever built.
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum InstallResult {
