@@ -40,9 +40,15 @@ to some folders. Its different trust model is described in
 | Model list (`POST /llm/models`) | The API key, to list models (none for Ollama) | The configured provider, or the Ollama server |
 | MCP tool calls | Tool results go to the MCP client, and from there to whatever model that client uses | Decided by the MCP client |
 | Langfuse tracing (`tracing.langfuse`, or `run_evals.py --langfuse`; off by default) | Per question: the question, every model call (model, token counts, stop reason, the model's text and tool requests), every tool call (arguments, the documents found, the result text up to 20,000 characters, which includes document text) and the answer with its sources | The Langfuse server in `LANGFUSE_BASE_URL`: a self-hosted Langfuse stays on your network; the default, Langfuse Cloud, is a third party |
+| Update check (desktop app, Settings › Appearance › **Check for updates**, on by default) | A request for the latest release, with the app version as User-Agent; nothing about documents, folders or use. Only after you choose **Update** (Windows): the download of `RootMind-Setup-x64.exe` and `SHA256SUMS.txt` | GitHub (`api.github.com`, `github.com` and its download host), over HTTPS |
 | Remote access, while it is on | The ngrok authtoken (to sign in), and every request and answer through the public address, including the MCP token in the `Authorization` header: ngrok terminates TLS at its edge | ngrok; a cloud assistant's requests and the document text it reads also go to that assistant's provider |
 
-RootMind has no telemetry and no update check. Tracing is off by default;
+RootMind has no telemetry. The update check runs in the app's Rust code at
+start and once a day, never while the setting is off, and installs nothing on
+its own: on Windows, **Update** downloads the installer, checks it against
+`SHA256SUMS.txt` of the same release (a mismatch deletes it and starts
+nothing) and starts it, which asks for administrator approval; on Linux the
+app only offers the package and the command. Tracing is off by default;
 with it off, the agent loop makes no tracing calls and loads no tracing code
 (a test asserts that nothing is imported, written or sent). The local trace
 file (`tracing.local`, `run_evals.py --trace`) never leaves the computer.
@@ -52,7 +58,7 @@ on; its keys come only from the `LANGFUSE_*` environment variables, never from
 by type and RootMind's own message, and key- and token-like strings
 (`sk-…`, `xai-…`, `pk-…`, `Bearer …`) are replaced with `[redacted]` in every
 field. The desktop app's CSP only
-allows network requests to `localhost` and `127.0.0.1`. With remote access
+allows the webview network requests to `localhost` and `127.0.0.1`. With remote access
 off (the default), the RootMind service opens no connection to ngrok and does
 not even load the SDK.
 

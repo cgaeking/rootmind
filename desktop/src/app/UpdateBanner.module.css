@@ -1,0 +1,31 @@
+.wrap {
+  flex-shrink: 0;
+  padding: 8px 16px 0;
+  background: var(--bg);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.text {
+  font-weight: 500;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.detail {
+  margin-top: 6px;
+}
+
+.detail code {
+  user-select: all;
+}

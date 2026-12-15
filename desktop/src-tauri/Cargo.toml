@@ -27,6 +27,10 @@ tokio = { version = "1.53", features = ["sync", "time"] }
 # The /proof check before the token is handed out (proof.rs).
 sha2 = "0.11"
 getrandom = "0.4"
+# The update check against GitHub Releases and the installer download
+# (update.rs): rustls with the bundled Mozilla roots, no OpenSSL.
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+semver = "1"
 
 # A second launch focuses the running window instead of opening a second one.
 # The plugin has no JavaScript API.
