@@ -458,7 +458,7 @@ mod windows {
 mod tests {
     use super::*;
 
-    const HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"; // pragma: allowlist secret (test pattern)
 
     fn release(tag: &str, prerelease: bool, assets: &[&str]) -> Release {
         let assets: Vec<String> = assets
@@ -569,7 +569,7 @@ mod tests {
         let digest = sha256_of(&b"abc"[..]).unwrap();
         assert_eq!(
             digest,
-            parse_hex32("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+            parse_hex32("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") // pragma: allowlist secret (SHA-256 of "abc")
                 .unwrap()
         );
     }
