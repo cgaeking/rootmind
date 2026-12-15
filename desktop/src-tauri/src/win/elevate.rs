@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{GetLastError, HWND, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows_sys::Win32::Foundation::{
+    GetLastError, ERROR_CANCELLED, HWND, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
 use windows_sys::Win32::System::Com::{
     CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
@@ -18,7 +20,7 @@ use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObj
 use windows_sys::Win32::UI::Shell::{
     ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 
 use super::{paths, wide};
 use crate::service::Elevated;
@@ -35,6 +37,55 @@ pub fn run_elevated(exe: &Path, params: &str, hwnd: isize, wait: Duration) -> io
         .spawn(move || with_sta(|| shell_execute(&exe, &params, &directory, hwnd, wait)))?
         .join()
         .map_err(|_| io::Error::other("the elevation thread panicked"))?
+}
+
+/// What starting a program with [`launch`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Launch {
+    Started,
+    /// The user declined the UAC prompt.
+    Cancelled,
+}
+
+/// Start `exe` visibly through the "open" verb and do not wait for it. The
+/// update installer's manifest asks for elevation, so the UAC prompt appears
+/// (owned by `hwnd`); the call returns once the program runs or the prompt
+/// was declined. The working directory is the program's folder.
+pub fn launch(exe: &Path, hwnd: isize) -> io::Result<Launch> {
+    let exe = exe.to_path_buf();
+    std::thread::Builder::new()
+        .name("rootmind-launch".into())
+        .spawn(move || with_sta(|| shell_open(&exe, hwnd)))?
+        .join()
+        .map_err(|_| io::Error::other("the launch thread panicked"))?
+}
+
+fn shell_open(exe: &Path, hwnd: isize) -> io::Result<Launch> {
+    let verb = wide("open")?;
+    let file = wide(exe)?;
+    let dir = wide(exe.parent().unwrap_or(exe))?;
+
+    // SAFETY: SHELLEXECUTEINFOW is plain data; all zeros is a valid start.
+    let mut info: SHELLEXECUTEINFOW = unsafe { mem::zeroed() };
+    info.cbSize = mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOASYNC;
+    info.hwnd = hwnd as HWND;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = file.as_ptr();
+    info.lpDirectory = dir.as_ptr();
+    info.nShow = SW_SHOWNORMAL;
+
+    // SAFETY: every string pointer in `info` refers to a NUL-terminated buffer
+    // that lives until the call returns; lpParameters stays null (none).
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        // SAFETY: reads this thread's last error, set by ShellExecuteExW.
+        let code = unsafe { GetLastError() };
+        if code == ERROR_CANCELLED {
+            return Ok(Launch::Cancelled);
+        }
+        return Err(io::Error::from_raw_os_error(code as i32));
+    }
+    Ok(Launch::Started)
 }
 
 /// Run `f` inside a single-threaded COM apartment on the current thread.

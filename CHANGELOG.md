@@ -4,6 +4,10 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+### Added
+
+- Desktop: update notice. The app asks GitHub for the latest release at start and once a day and shows "RootMind X.Y.Z is available." with **Update**, **What's new** and **Later** (hides it until the next start). On Windows, **Update** downloads the installer, checks it against the release's `SHA256SUMS.txt` (on a mismatch it is deleted and nothing is started) and starts it; the installer updates app and service in place. On Linux the notice offers the .deb, .rpm or AppImage and the command to install it; the app installs no packages. The request carries only the app version and nothing about documents, folders or use. Settings › Appearance › **Check for updates** (on by default) turns it off; then no request goes to GitHub. Prereleases are never offered.
+
 ## [2.10.2] - 2026-12-06
 
 ### Changed

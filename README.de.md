@@ -104,9 +104,15 @@ AppImage installierst du `tesseract-ocr` und `tesseract-ocr-deu` selbst.
 
 ### Aktualisieren und deinstallieren
 
-- **Aktualisieren:** die neue Version über die alte installieren (Windows: den
-  neuen Installer starten; Linux: das neue Paket installieren oder das
-  AppImage ersetzen). Ordner, Einstellungen, Index, Tokens und Chats bleiben.
+- **Aktualisieren:** Die App meldet, wenn eine neue Version erschienen ist
+  (Einstellungen → Darstellung → **Nach Updates suchen**; sie fragt beim
+  Start und einmal am Tag bei GitHub nach und schickt dabei nur die
+  App-Version). Unter Windows lädt **Aktualisieren** den Installer, prüft ihn
+  gegen `SHA256SUMS.txt` und startet ihn. Unter Linux nennt der Hinweis das
+  Paket und den Befehl zum Installieren. Du kannst die neue Version auch
+  selbst über die alte installieren (Windows: den neuen Installer starten;
+  Linux: das neue Paket installieren oder das AppImage ersetzen). Ordner,
+  Einstellungen, Index, Tokens und Chats bleiben.
 - **Deinstallieren unter Windows:** Windows-Einstellungen → Apps. Deine Daten
   bleiben in `%ProgramData%\RootMind`, außer du setzt den Haken bei **Lösche
   die Anwendungsdaten**.
