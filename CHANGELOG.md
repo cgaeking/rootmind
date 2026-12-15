@@ -8,6 +8,12 @@ All notable changes to RootMind are documented in this file. The format is based
 
 - Desktop: update notice. The app asks GitHub for the latest release at start and once a day and shows "RootMind X.Y.Z is available." with **Update**, **What's new** and **Later** (hides it until the next start). On Windows, **Update** downloads the installer, checks it against the release's `SHA256SUMS.txt` (on a mismatch it is deleted and nothing is started) and starts it; the installer updates app and service in place. On Linux the notice offers the .deb, .rpm or AppImage and the command to install it; the app installs no packages. The request carries only the app version and nothing about documents, folders or use. Settings › Appearance › **Check for updates** (on by default) turns it off; then no request goes to GitHub. Prereleases are never offered.
 
+## [2.10.2] - 2026-12-06
+
+### Changed
+
+- Updated dependencies, without changes to what RootMind does. Backend: the Anthropic SDK 2.14, the OpenAI SDK 3.60, pypdf 7.2 (PDF text extraction), pypdfium2 5.15, FastAPI 0.165, SQLAlchemy 2.1.9, pydantic 2.14.4, httpx 0.29 and ngrok 1.8. Desktop app: Tauri CLI 2.12.6 (the Windows installer is built from its template), Tauri API 2.12.5, tauri-plugin-opener 2.7.3, React Router 7.18.7, zustand 5.1 and Vite 8.4.
+
 ## [2.10.1] - 2026-11-11
 
 ### Changed
