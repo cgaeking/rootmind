@@ -625,6 +625,43 @@ async def test_sources_fall_back_to_search_hits_named_by_id(app_config, indexed_
     assert [s["file_name"] for s in result["sources"]] == ["orders.csv"]
 
 
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        ("Order A-1 (document ID `{id}`).", "Order A-1 (orders.csv)."),
+        ("Datei: {short}…", "Datei: orders.csv"),
+        ("File: {id}, page 1", "File: orders.csv, page 1"),
+        ("Datei-ID: {short}... nennt A-1", "orders.csv nennt A-1"),
+        ("- {id}\n- invoice.pdf", "- orders.csv\n- invoice.pdf"),
+        # The name is there already: the id goes.
+        ("orders.csv (ID: {id}) lists A-1.", "orders.csv lists A-1."),
+        ("orders.csv [{short}…], sheet 1", "orders.csv, sheet 1"),
+        ("orders.csv (ID: {short}…, sheet 1)", "orders.csv (sheet 1)"),
+        ("(orders.csv, ID: {id})", "(orders.csv)"),
+        ("- {short}… orders.csv", "- orders.csv"),
+        ("**orders.csv** – {id}", "**orders.csv**"),
+        ("| orders.csv | {id} |", "| orders.csv | |"),
+        # Not an id of a document found for this question.
+        ("Commit 0123456789abcdef, order 20261226.", "Commit 0123456789abcdef, order 20261226."),
+    ],
+)
+async def test_answer_names_documents_instead_of_ids(app_config, indexed_repo, written, shown):
+    """#148: ids mean nothing to the user; the prompt forbids them, models still write them."""
+    orders = doc_id(indexed_repo, "orders.csv")
+    fake = FakeAnthropic(
+        [
+            anthropic_response(tool_use("t", "search_documents", {"query": "Bluebird"})),
+            anthropic_response(text(written.format(id=orders, short=orders[:8]))),
+        ]
+    )
+
+    result = await make_engine(app_config, indexed_repo, fake).query("Who is Bluebird?")
+
+    assert result["answer"] == shown
+    if shown != written:
+        assert "orders.csv" in [s["file_name"] for s in result["sources"]]
+
+
 async def test_sources_keep_a_cited_search_hit_next_to_the_documents_read(app_config, indexed_repo):
     """Regression: a document quoted from a search snippet was missing once another was read."""
     invoice = doc_id(indexed_repo, "invoice.pdf")

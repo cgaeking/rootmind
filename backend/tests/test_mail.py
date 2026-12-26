@@ -525,6 +525,10 @@ def test_sources_of_an_answer_name_the_kind_of_mail(server, account):
     ctx.referenced = [{"doc_id": d["doc_id"]} for d in manager.db.list_documents()]
     sources = {s["file_name"]: s["mail"] for s in engine._extract_sources(ctx)}
     assert sources == {"Agreement": "message", "annex.txt": "attachment"}
+    # An id in the answer becomes the subject with the date (#148).
+    message = next(d for d in manager.db.list_documents(file_type="eml"))
+    answer = engine._name_ids(ctx, f"Datei: {message['doc_id'][:8]}…")
+    assert answer == f"Datei: Agreement, {message['modified_at'][:10]}"
 
 
 def test_password_of_another_key_must_be_entered_again(server, account):
