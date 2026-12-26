@@ -103,6 +103,9 @@ function messageKey(convId: string, messageId: number): string {
   return `${convId}:${messageId}`;
 }
 
+/** Where a hit lies in the mailbox: the mail folder, for an attachment with its e-mail. */
+const mailFolder = (s: QuerySource) => s.file_path.slice(0, -s.file_name.length - 1);
+
 /** Where in the file: for a PDF each page is a link that opens it there, otherwise plain text. */
 function SourceLocations({
   source,
@@ -205,6 +208,7 @@ function SourceList({
                 {s.mail === "message" ? s.file_name : `📄 ${s.file_name}`}
               </button>
               <SourceLocations source={s} locations={locations} onOpen={onOpen} />
+              {s.mail && <span className={styles.mailFolder}>{mailFolder(s)}</span>}
             </div>
             {s.snippet && <div className={styles.sourceSnippet}>{s.snippet}</div>}
           </div>

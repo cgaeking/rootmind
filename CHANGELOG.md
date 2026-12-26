@@ -6,11 +6,15 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ### Added
 
+- E-mail accounts: **E-mail accounts** in the menu adds IMAP accounts, read-only. The text of every e-mail in every folder and its attachments is indexed, with text recognition (OCR) for scanned attachments as for folders. Later runs download only new e-mails; moved ones keep their text and deleted ones leave the index. Search, questions and MCP clients find and read them like files, with each account as a folder. A click on an e-mail hit shows the e-mail, read live from the mail server; a click on an attachment opens it in the default program. The password is entered once, stored encrypted and never shown. See [SECURITY.md](SECURITY.md#e-mail-accounts) for what indexing e-mails from strangers means.
+
+## [2.11.0] - 2026-12-26
+
+### Added
+
 - Desktop: update notice. The app asks GitHub for the latest release at start and once a day and shows "RootMind X.Y.Z is available." with **Update**, **What's new** and **Later** (hides it until the next start). On Windows, **Update** downloads the installer, checks it against the release's `SHA256SUMS.txt` (on a mismatch it is deleted and nothing is started) and starts it; the installer updates app and service in place. On Linux the notice offers the .deb, .rpm or AppImage and the command to install it; the app installs no packages. The request carries only the app version and nothing about documents, folders or use. Settings › Appearance › **Check for updates** (on by default) turns it off; then no request goes to GitHub. Prereleases are never offered.
 - Desktop › Chat: each page of a PDF source is a link that opens the file at that page. This works on Windows with Edge, Chrome, Firefox, Brave or Adobe Acrobat/Reader as the default PDF viewer; with any other viewer, and on Linux, the file opens at its start as before.
 - Desktop › Chat, search only: the hits show their page, slide or sheet too, with the same links. The list appears as fast as before and the locations follow.
-
-- E-mail accounts: **E-mail accounts** in the menu adds IMAP accounts, read-only. The text of every e-mail in every folder and its attachments is indexed, with text recognition (OCR) for scanned attachments as for folders. Later runs download only new e-mails; moved ones keep their text and deleted ones leave the index. Search, questions and MCP clients find and read them like files, with each account as a folder. A click on an e-mail hit shows the e-mail, read live from the mail server; a click on an attachment opens it in the default program. The password is entered once, stored encrypted and never shown. See [SECURITY.md](SECURITY.md#e-mail-accounts) for what indexing e-mails from strangers means.
 
 ## [2.10.2] - 2026-12-06
 

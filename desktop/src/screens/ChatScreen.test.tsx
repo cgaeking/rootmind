@@ -206,6 +206,8 @@ describe("ChatScreen", () => {
         },
       ]);
       renderChat();
+      expect(await screen.findByText("INBOX")).toBeTruthy();
+      expect(screen.getByText("INBOX/Offer")).toBeTruthy();
       await click("Open page 2");
       expect(mail.openAttachment).toHaveBeenLastCalledWith("a1", "terms.pdf", undefined, 2);
 
