@@ -457,6 +457,19 @@ export const labels = {
       } as Record<string, string>,
     },
   },
+  update: {
+    available: (v: string) => `RootMind ${v} ist verfügbar.`,
+    update: "Aktualisieren",
+    later: "Später",
+    whatsNew: "Neuigkeiten",
+    download: "Herunterladen",
+    downloading: "Wird heruntergeladen …",
+    installWith: "Installieren mit:",
+    notVerified: "Der Download passte nicht zu seiner Prüfsumme und wurde gelöscht. Es wurde nichts installiert.",
+    failed: "Der Download hat nicht geklappt. Versuche es später noch einmal.",
+    settingLabel: "Nach Updates suchen",
+    settingHint: "Fragt einmal am Tag bei GitHub nach. Ohne deine Zustimmung wird nichts installiert.",
+  },
   // Linux (systemd-Benutzerdienste, keine Administrator-Abfrage): diese Texte
   // ersetzen die obigen, wenn die App unter Linux läuft (labels.ts). Jeder
   // Schlüssel hier gibt es oben auch.

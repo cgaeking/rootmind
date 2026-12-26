@@ -53,6 +53,11 @@ In detail:
 - MCP over HTTP is on by default and listens on 127.0.0.1 only; it serves
   search results and document text to clients that present its token. Settings
   → RootMind service turns it off.
-- RootMind has no telemetry and no update check.
+- RootMind has no telemetry. The desktop app looks for a newer release on
+  GitHub at start and once a day (Settings → Appearance → **Check for
+  updates**, on by default). The request carries only the app version (as
+  User-Agent) and nothing about your documents, folders or use; GitHub's
+  [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)
+  applies to it. With the setting off, the app sends no request to GitHub.
 
 [SECURITY.md](SECURITY.md#what-leaves-the-machine) lists every request in detail.

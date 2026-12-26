@@ -2,9 +2,11 @@ import { useState } from "react";
 import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { BackendModal } from "./BackendModal";
+import { UpdateBanner } from "./UpdateBanner";
 import { useBackendHeartbeat } from "../hooks/useBackend";
 import { useBackendBootstrap } from "../hooks/useBackendBootstrap";
 import { useAutoServiceSetup } from "../hooks/useAutoSetup";
+import { useUpdateCheck } from "../hooks/useUpdateCheck";
 import { useStore } from "../state/store";
 import { labels, useLanguage } from "../i18n/labels";
 import styles from "./AppLayout.module.css";
@@ -15,6 +17,8 @@ export function AppLayout() {
   useBackendHeartbeat();
   // Linux: set the service up (first start) and update it on its own.
   useAutoServiceSetup();
+  // Look for a newer release (setting "Check for updates").
+  useUpdateCheck();
   // Re-render the sidebar and dialogs in a new language (the screens subscribe themselves).
   useLanguage();
   const conn = useStore((s) => s.conn);
@@ -44,6 +48,7 @@ export function AppLayout() {
           </button>
           <span className={styles.topbarTitle}>RootMind</span>
         </header>
+        <UpdateBanner />
         <main className={styles.content}>
           <Outlet />
         </main>

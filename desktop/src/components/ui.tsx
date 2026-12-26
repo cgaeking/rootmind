@@ -49,6 +49,36 @@ export function Field({
   );
 }
 
+/** A checkbox with its label on the right and an optional hint below. */
+export function Toggle({
+  label,
+  hint,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  hint?: ReactNode;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className={styles.field}>
+      <label className={styles.toggle}>
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => onChange(e.currentTarget.checked)}
+        />
+        {label}
+      </label>
+      {hint && <span className={styles.hint}>{hint}</span>}
+    </div>
+  );
+}
+
 export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
   const { className, ...rest } = props;
   return <input {...rest} className={`${styles.input} ${className ?? ""}`} />;

@@ -97,9 +97,14 @@ AppImage, install `tesseract-ocr` and `tesseract-ocr-deu` yourself.
 
 ### Update and uninstall
 
-- **Update:** install the new version over the old one (Windows: run the new
-  installer; Linux: install the new package or replace the AppImage). Folders,
-  settings, index, tokens and chats are kept.
+- **Update:** the app tells you when a new version is out (Settings →
+  Appearance → **Check for updates**; it asks GitHub at start and once a day,
+  sending only the app version). On Windows, **Update** downloads the
+  installer, checks it against `SHA256SUMS.txt` and starts it. On Linux the
+  notice offers the package and the command to install it. You can also
+  install the new version over the old one yourself (Windows: run the new
+  installer; Linux: install the new package or replace the AppImage).
+  Folders, settings, index, tokens and chats are kept.
 - **Uninstall on Windows:** Windows Settings → Apps. Your data stays in
   `%ProgramData%\RootMind` unless you tick **Delete the application data**.
 - **Uninstall on Linux:** first

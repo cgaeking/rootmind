@@ -12,6 +12,7 @@ mod proof;
 mod service;
 mod tcptable;
 mod unitfile;
+mod update;
 #[cfg(windows)]
 mod win;
 
@@ -59,6 +60,8 @@ pub fn run() {
             service::service_update,
             service::service_mcp_token,
             service::service_details,
+            update::update_check,
+            update::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the tauri application");

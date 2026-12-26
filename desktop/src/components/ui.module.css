@@ -48,6 +48,20 @@
   color: var(--text-muted);
 }
 
+.toggle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
 .input {
   width: 100%;
   padding: 8px 10px;

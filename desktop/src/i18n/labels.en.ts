@@ -452,6 +452,19 @@ export const labels = {
       } as Record<string, string>,
     },
   },
+  update: {
+    available: (v: string) => `RootMind ${v} is available.`,
+    update: "Update",
+    later: "Later",
+    whatsNew: "What's new",
+    download: "Download",
+    downloading: "Downloading …",
+    installWith: "Install it with:",
+    notVerified: "The download did not match its checksum and was deleted. Nothing was installed.",
+    failed: "The download did not work. Try again later.",
+    settingLabel: "Check for updates",
+    settingHint: "Asks GitHub once a day. Nothing is installed without your OK.",
+  },
   // Linux (systemd user services, no administrator prompt): these texts
   // replace the ones above when the app runs on Linux (labels.ts). Every key
   // here exists above.

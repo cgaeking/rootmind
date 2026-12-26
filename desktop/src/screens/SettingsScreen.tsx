@@ -8,7 +8,8 @@ import { checkLlmModel, getConfig, listLlmModels, saveConfig } from "../api/rlm"
 import { ApiError } from "../api/client";
 import type { ThemePref } from "../state/store";
 import type { AppConfigDto, LlmProvider } from "../types/config";
-import { Banner, Button, Field, Row, Section, Select, TextInput } from "../components/ui";
+import { Banner, Button, Field, Row, Section, Select, TextInput, Toggle } from "../components/ui";
+import { useUpdateStore } from "../state/updateStore";
 import { ConnBanner } from "../components/ConnBanner";
 import { ServiceSection } from "./ServiceSection";
 import { PROVIDERS, PROVIDER_NAMES, detectProvider, maskKey } from "../state/llmKey";
@@ -40,6 +41,10 @@ export function SettingsScreen() {
   const languagePref = useLanguageStore((s) => s.pref);
   const setLanguagePref = useLanguageStore((s) => s.setPref);
   const theme = useStore((s) => s.theme);
+  // The update check runs only in the app (it asks GitHub from Rust).
+  const inApp = useStore((s) => s.appMode !== null);
+  const updateCheckOn = useUpdateStore((s) => s.enabled);
+  const setUpdateCheck = useUpdateStore((s) => s.setEnabled);
   const setTheme = useStore((s) => s.setTheme);
   const { conn } = useBackend();
   // The backend the loaded settings belong to (null while unreachable).
@@ -432,6 +437,14 @@ export function SettingsScreen() {
             <option value="de">{labels.settings.languageDe}</option>
           </Select>
         </Field>
+        {inApp && (
+          <Toggle
+            label={labels.update.settingLabel}
+            hint={labels.update.settingHint}
+            checked={updateCheckOn}
+            onChange={setUpdateCheck}
+          />
+        )}
       </Section>
 
       <ServiceSection />
