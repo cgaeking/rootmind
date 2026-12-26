@@ -376,6 +376,8 @@ export const labels = {
     add: "Add",
     adding: "Signing in …",
     added: "Added. The e-mails are being indexed.",
+    ignoreSpamTrash: "Ignore spam and trash",
+    ignoreSpamTrashHint: "Takes effect the next time the account is indexed.",
     remove: (name: string) => `Remove ${name}`,
     newPassword: "New password", // pragma: allowlist secret
     passwordSaved: "Password saved.", // pragma: allowlist secret

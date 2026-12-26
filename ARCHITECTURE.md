@@ -1183,7 +1183,7 @@ share. The two tokens are separate secrets in separate files.
 | `POST /search`, `GET /search` | Full-text search (limit 1 to 1,000 and 1 to 100); `with_snippets` / `snippets=true` adds snippets, hit positions and pages |
 | `POST /index/refresh` | Start an incremental or full sync in the background; 409 if one is running, 404 for an unknown folder |
 | `GET /index/status`, `GET /index/progress`, `GET /index/recent` | Sync progress and recently indexed files |
-| `GET /mail/accounts`, `POST /mail/accounts`, `PATCH`/`DELETE /mail/accounts/{name}` | E-mail accounts (never with their password); `POST` tries the login first and saves nothing when it fails (400 refused, 502 unreachable) |
+| `GET /mail/accounts`, `POST /mail/accounts`, `PATCH`/`DELETE /mail/accounts/{name}` | E-mail accounts (never with their password); `POST` tries the login first and saves nothing when it fails (400 refused, 502 unreachable); `PATCH` changes `ocr` and `ignore_spam_trash` |
 | `GET /documents/{id}/mail`, `GET /documents/{id}/mail/attachments/{index}`, `GET /documents/{id}/mail/attachment`, `GET /documents/{id}/mail/message` | The e-mail of a hit, its attachments and the whole e-mail as an `.eml` file, read live from the mail server; 404 when it is gone, 502 when the server cannot be reached |
 | `GET /connectors`, `GET /connectors/{name}` | Configured folders and their status; folders that cannot be used appear with `"available": false` and an `error` |
 | `POST /query` | Ask a question (the agent loop). Returns `answer`, `sources` (with `page`), `tool_calls`, `tokens_used`, `stop_reasons`. 400 without an API key, 422 for an empty or oversized question, 502 for provider errors, 504 on LLM timeout |

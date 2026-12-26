@@ -47,10 +47,20 @@ class MailAccountBody(BaseModel):
     ocr: bool | None = Field(
         None, description="Read scanned attachments; keeps its value if left out"
     )
+    ignore_spam_trash: bool | None = Field(
+        None,
+        description="Leave spam and trash out of the index; if left out, on for a new account "
+        "and unchanged for an existing one",
+    )
 
 
 class MailAccountUpdate(BaseModel):
-    ocr: bool
+    """What is left out keeps its value."""
+
+    ocr: bool | None = Field(None, description="Read scanned attachments")
+    ignore_spam_trash: bool | None = Field(
+        None, description="Leave spam and trash out of the index, from the next sync on"
+    )
 
 
 def _account(connector: ConnectorConfig) -> dict[str, Any]:
@@ -61,6 +71,7 @@ def _account(connector: ConnectorConfig) -> dict[str, Any]:
         "host": connector.mail.host,
         "port": connector.mail.port,
         "ocr": connector.ocr,
+        "ignore_spam_trash": connector.mail.ignore_spam_trash,
     }
 
 
@@ -135,11 +146,15 @@ def add_mail_routes(router: APIRouter, app_state: Any, configured_meta: Any) -> 
                 taken = {c.name.lower() for c in connectors}
                 entry = ConnectorConfig(name=_new_name(username, taken), type=MAIL_TYPE)
                 accounts.append(entry)
+            ignore = body.ignore_spam_trash
+            if ignore is None:
+                ignore = entry.mail.ignore_spam_trash if entry.mail else True
             entry.mail = MailAccountConfig(
                 host=host,
                 port=body.port,
                 username=username,
                 password=encrypt(app_home(), body.password),
+                ignore_spam_trash=ignore,
             )
             if body.ocr is not None:
                 entry.ocr = body.ocr
@@ -159,12 +174,15 @@ def add_mail_routes(router: APIRouter, app_state: Any, configured_meta: Any) -> 
 
     @router.patch("/mail/accounts/{name}", tags=["Mail"])
     def update_mail_account(name: str, body: MailAccountUpdate):
-        """Turn text recognition (OCR) for scanned attachments on or off."""
+        """Change text recognition (OCR) or whether spam and trash are ignored."""
         from .app import config_update_lock
 
         with config_update_lock:
             accounts, account = change(name)
-            account.ocr = body.ocr
+            if body.ocr is not None:
+                account.ocr = body.ocr
+            if account.mail is not None and body.ignore_spam_trash is not None:
+                account.mail.ignore_spam_trash = body.ignore_spam_trash
             save(accounts)
         return _account(account)
 

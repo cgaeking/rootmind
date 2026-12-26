@@ -132,6 +132,64 @@ def test_a_moved_message_is_found_once_in_its_new_folder(server, account):
     assert {d["doc_id"] for d in manager.db.list_documents()} == before
 
 
+def test_ignored_spam_and_trash_leave_the_index(server, account):
+    copy = mail("Copy", "wool", number=9)
+    server.add("INBOX", copy)
+    server.add("Trash", copy)
+    server.add("Junk", mail("Prize", "wool", attachments={"invoice.txt": b"Pay now"}))
+    server.add("Trash/2025", mail("Old", "wool"))
+    manager = account()
+    manager.incremental_sync()
+    assert _find(manager, "pay") == ["invoice.txt"]
+    assert len(_paths(manager)) == 4
+
+    settings = manager.config.connectors[0].mail
+    settings.ignore_spam_trash = True
+    assert manager.incremental_sync()["results"]["mail"]["removed"] == 3
+    assert _paths(manager) == {"INBOX/Copy"}
+    assert _find(manager, "pay") == []
+
+    server.downloads.clear()
+    server.add("Junk", mail("Another", "wool"))
+    manager.incremental_sync()
+    assert server.downloads == []
+
+    settings.ignore_spam_trash = False
+    manager.incremental_sync()
+    assert len(_paths(manager)) == 5
+
+
+@pytest.mark.parametrize("special_use", ["always", "request"])
+def test_marked_spam_and_trash_are_found_in_any_language(server, account, special_use):
+    server.special_use = special_use
+    for name, flag in {"Skr&AOQ-p": "\\Junk", "Corbeille": "\\Trash", "Spam": ""}.items():
+        server.add(name, b"")
+        server.folders[name].flag = flag
+    # "Spam" is the user's own folder here: the server marks another one.
+    assert _unwanted(account()) == {"Skr&AOQ-p", "Corbeille"}
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        {"Junk Email", "Deleted Items"},
+        {"Junk-E-Mail", "Gel&APY-schte Elemente", "Gel&APY-schte Elemente/2025"},
+        {"INBOX/spam", "INBOX/Papierkorb"},
+        {"[Gmail]/Spam", "[Gmail]/Trash"},
+    ],
+)
+def test_unmarked_spam_and_trash_are_found_by_name(server, account, names):
+    server.special_use = "refused"
+    for name in names | {"Work/Spam", "Spam filter project"}:
+        server.add(name, b"")
+    assert _unwanted(account()) == names
+
+
+def _unwanted(manager: SyncManager) -> set[str]:
+    with manager.connectors["mail"].mailbox() as box:
+        return {f.name for f in box.folders() if f.unwanted}
+
+
 def test_a_copy_is_indexed_once(server, account):
     raw = mail("Twice", "same text")
     server.add("INBOX", raw)
@@ -307,7 +365,7 @@ def test_refused_login_never_shows_the_password(server, caplog, password):
 def test_ascii_password_with_special_characters(server):
     server.password = 'q"uo\\te'
     with client.Mailbox("127.0.0.1", server.port, USER, server.password) as box:
-        assert box.folders() == ["INBOX"]
+        assert [f.name for f in box.folders()] == ["INBOX"]
 
 
 def test_an_untrusted_certificate_is_refused(server, monkeypatch):
@@ -421,7 +479,14 @@ def test_account_lifecycle(server, api, rlm_home, caplog):
         answers.append(api.patch(f"/mail/accounts/{name}", json={"ocr": True}))
     assert all(a.status_code == 200 for a in answers)
     assert api.get("/mail/accounts").json()["accounts"] == [
-        {"name": name, "username": USER, "host": "127.0.0.1", "port": server.port, "ocr": True}
+        {
+            "name": name,
+            "username": USER,
+            "host": "127.0.0.1",
+            "port": server.port,
+            "ocr": True,
+            "ignore_spam_trash": True,
+        }
     ]
 
     stored = yaml.safe_load(file.read_text(encoding="utf-8"))["connectors"][1]["mail"]["password"]
@@ -435,6 +500,24 @@ def test_account_lifecycle(server, api, rlm_home, caplog):
     for saved in rlm_home.glob("config.yaml*"):
         assert stored not in saved.read_text(encoding="utf-8")
     assert api.delete(f"/mail/accounts/{name}").status_code == 404
+
+
+def test_ignoring_spam_and_trash_is_on_for_new_accounts_only(server, api, rlm_home):
+    def ignored() -> bool:
+        return api.get("/mail/accounts").json()["accounts"][0]["ignore_spam_trash"]
+
+    name = api.post("/mail/accounts", json=_account_body(server)).json()["name"]
+    assert ignored()
+    api.patch(f"/mail/accounts/{name}", json={"ocr": True})
+    assert ignored()
+    api.patch(f"/mail/accounts/{name}", json={"ignore_spam_trash": False})
+    api.post("/mail/accounts", json=_account_body(server))  # a new password changes nothing else
+    account = api.get("/mail/accounts").json()["accounts"][0]
+    assert (account["ocr"], account["ignore_spam_trash"]) == (True, False)
+
+    # Saved like an account from before the setting existed: without it.
+    saved = yaml.safe_load((rlm_home / "config.yaml").read_text(encoding="utf-8"))
+    assert "ignore_spam_trash" not in saved["connectors"][-1]["mail"]
 
 
 def test_several_accounts_and_a_new_password(server, api):
