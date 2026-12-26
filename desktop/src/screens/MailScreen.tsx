@@ -5,7 +5,7 @@ import {
   mailError,
   removeMailAccount,
   saveMailAccount,
-  setMailOcr,
+  updateMailAccount,
 } from "../api/mail";
 import { ConnBanner } from "../components/ConnBanner";
 import { Banner, Button, Field, Row, Section, TextInput } from "../components/ui";
@@ -35,6 +35,7 @@ export function MailScreen() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [host, setHost] = useState<string | null>(null);
+  const [ignoreSpamTrash, setIgnoreSpamTrash] = useState(true);
   // The account whose password is being entered again.
   const [renew, setRenew] = useState<{ name: string; password: string } | null>(null);
   // The account a request runs for (NEW: the one being added), and what came of the last one.
@@ -83,7 +84,12 @@ export function MailScreen() {
 
   function add(e: FormEvent) {
     e.preventDefault();
-    const account = { username: username.trim(), password, ...hostAndPort(server) };
+    const account = {
+      username: username.trim(),
+      password,
+      ...hostAndPort(server),
+      ignore_spam_trash: ignoreSpamTrash,
+    };
     void change(
       NEW,
       () => saveMailAccount(account),
@@ -91,6 +97,7 @@ export function MailScreen() {
         setUsername("");
         setPassword("");
         setHost(null);
+        setIgnoreSpamTrash(true);
         return labels.mail.added;
       },
     );
@@ -176,10 +183,22 @@ export function MailScreen() {
                     disabled={busy !== null}
                     onChange={(e) => {
                       const ocr = e.currentTarget.checked;
-                      void change(a.name, () => setMailOcr(a.name, ocr));
+                      void change(a.name, () => updateMailAccount(a.name, { ocr }));
                     }}
                   />
                   {labels.folders.ocr}
+                </label>
+                <label className={styles.ocr} title={labels.mail.ignoreSpamTrashHint}>
+                  <input
+                    type="checkbox"
+                    checked={a.ignore_spam_trash}
+                    disabled={busy !== null}
+                    onChange={(e) => {
+                      const ignore_spam_trash = e.currentTarget.checked;
+                      void change(a.name, () => updateMailAccount(a.name, { ignore_spam_trash }));
+                    }}
+                  />
+                  {labels.mail.ignoreSpamTrash}
                 </label>
                 {outcome(a.name)}
               </div>
@@ -213,6 +232,15 @@ export function MailScreen() {
                   onChange={(e) => setHost(e.currentTarget.value)}
                 />
               </Field>
+              <label className={styles.ocr}>
+                <input
+                  type="checkbox"
+                  checked={ignoreSpamTrash}
+                  disabled={busy !== null}
+                  onChange={(e) => setIgnoreSpamTrash(e.currentTarget.checked)}
+                />
+                {labels.mail.ignoreSpamTrash}
+              </label>
               <Row>
                 <Button
                   type="submit"

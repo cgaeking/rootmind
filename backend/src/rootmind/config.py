@@ -143,6 +143,9 @@ class MailAccountConfig(BaseModel):
     username: str
     #: Encrypted (rootmind.mail.secret), never the password itself.
     password: str = Field(repr=False)
+    #: Leave the spam and trash folders out of the index. The API turns it on
+    #: for new accounts; accounts saved before the setting existed stay as they are.
+    ignore_spam_trash: bool = False
 
 
 class ConnectorConfig(BaseModel):

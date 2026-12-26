@@ -378,6 +378,8 @@ export const labels = {
     add: "Hinzufügen",
     adding: "Meldet sich an …",
     added: "Hinzugefügt. Die E-Mails werden jetzt indiziert.",
+    ignoreSpamTrash: "Spam und Papierkorb ignorieren",
+    ignoreSpamTrashHint: "Wirkt ab der nächsten Indizierung des Kontos.",
     remove: (name: string) => `${name} entfernen`,
     newPassword: "Neues Passwort", // pragma: allowlist secret
     passwordSaved: "Passwort gespeichert.", // pragma: allowlist secret

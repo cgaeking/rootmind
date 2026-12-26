@@ -69,6 +69,7 @@ export interface MailAccount {
   host: string;
   port: number;
   ocr: boolean;
+  ignore_spam_trash: boolean;
 }
 
 /** An e-mail, read live from the mail server (GET /documents/{id}/mail). */

@@ -14,6 +14,7 @@ export const saveMailAccount = (account: {
   password: string;
   host: string;
   port?: number;
+  ignore_spam_trash?: boolean;
 }) =>
   api<MailAccount>(
     "/mail/accounts",
@@ -21,10 +22,13 @@ export const saveMailAccount = (account: {
     { timeoutMs: MAIL_TIMEOUT_MS },
   );
 
-export const setMailOcr = (name: string, ocr: boolean) =>
+export const updateMailAccount = (
+  name: string,
+  change: Partial<Pick<MailAccount, "ocr" | "ignore_spam_trash">>,
+) =>
   api<MailAccount>(`/mail/accounts/${encodeURIComponent(name)}`, {
     method: "PATCH",
-    body: JSON.stringify({ ocr }),
+    body: JSON.stringify(change),
   });
 
 export const removeMailAccount = (name: string) =>

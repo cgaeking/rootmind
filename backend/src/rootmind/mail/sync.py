@@ -5,7 +5,8 @@ first identified by a few header fields: a message that is indexed already
 (moved, copied, or in a folder the server renumbered) only gets its new
 place. Only really new messages are downloaded. Messages whose UID is gone
 from every folder leave the index, but only after every folder was compared,
-so a lost connection never removes anything.
+so a lost connection never removes anything. When the account ignores spam and
+trash, these folders count as if they were not there.
 
 A message is recorded as soon as its own text is stored, before its
 attachments are parsed: an interrupted first run continues where it stopped,
@@ -63,7 +64,9 @@ class AccountSync:
             todo: list[tuple[str, int, list[int]]] = []
             current: set[tuple[str, int]] = set()
             unreadable: set[str] = set()
-            for folder in box.folders():
+            ignore = self.connector.account.ignore_spam_trash
+            folders = [f.name for f in box.folders() if not (ignore and f.unwanted)]
+            for folder in folders:
                 self._check_cancelled()
                 try:
                     validity = box.open(folder)
