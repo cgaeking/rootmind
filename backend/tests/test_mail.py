@@ -420,10 +420,10 @@ def test_several_accounts_and_a_new_password(server, api):
 @pytest.mark.parametrize(
     ("changes", "status"),
     [
-        ({"password": "wrong-secret"}, 400),
+        ({"password": "wrong-secret"}, 400),  # pragma: allowlist secret
         ({"host": "bad host"}, 400),
         ({"host": "http://x"}, 400),
-        ({"password": "a\r\nb"}, 400),
+        ({"password": "a\r\nb"}, 400),  # pragma: allowlist secret
         ({"port": 1}, 502),
     ],
 )
