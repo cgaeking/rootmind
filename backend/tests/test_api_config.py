@@ -340,6 +340,7 @@ def test_removing_a_folder_does_not_wait_for_the_index(api, rlm_home, tmp_path, 
     assert api.get("/statistics").json()["indexed_documents"] == 7
     assert api.post("/search", json={"query": "attic"}).json()["results"] == []
     assert api.get(f"/documents/{attic_id}").status_code == 404
+    assert "other" not in api.get("/status").json()["connectors"]
 
     release.set()
     app_module._prune_thread.join(10)
