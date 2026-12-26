@@ -2841,6 +2841,7 @@ version = "2.11.0"
 dependencies = [
  "getrandom 0.4.3",
  "glob",
+ "percent-encoding",
  "semver",
  "serde",
  "serde_json",

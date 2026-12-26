@@ -69,6 +69,17 @@ export function requestHeaders(token: string | null, extra?: HeadersInit): Heade
  * the app fetches a fresh token (service) or asks for one (custom).
  */
 export async function api<T>(path: string, init?: RequestInit, opts?: ApiOptions): Promise<T> {
+  const res = await apiResponse(path, init, opts);
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+/** Like {@link api}, for an answer that is not JSON. */
+export async function apiResponse(
+  path: string,
+  init?: RequestInit,
+  opts?: ApiOptions,
+): Promise<Response> {
   const { baseUrl, token } = useStore.getState();
   const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
@@ -118,9 +129,7 @@ export async function api<T>(path: string, init?: RequestInit, opts?: ApiOptions
     }
     throw new ApiError(res.status, detail);
   }
-
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  return res;
 }
 
 /** One server-sent event: its name (`message` when the block names none) and parsed JSON data. */

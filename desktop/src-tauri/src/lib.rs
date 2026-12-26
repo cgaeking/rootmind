@@ -7,6 +7,7 @@ mod conversations;
 mod imagepath;
 #[cfg(target_os = "linux")]
 mod linux;
+mod mailfile;
 mod pdfpage;
 mod procnet;
 mod proof;
@@ -49,12 +50,17 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(service::ServiceOps::default())
+        .setup(|app| {
+            mailfile::clean_up(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             conversations::save_conversation,
             conversations::load_conversation,
             conversations::list_conversations,
             conversations::delete_conversation,
             app::app_mode,
+            mailfile::open_mail_attachment,
             pdfpage::open_pdf_page,
             service::service_info,
             service::service_connect,

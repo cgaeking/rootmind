@@ -7,6 +7,7 @@ export const labels = {
   nav: {
     chat: "Chat",
     folders: "Folders",
+    mail: "E-mail accounts",
     status: "Status",
     settings: "Settings",
     about: "About",
@@ -363,6 +364,33 @@ export const labels = {
     ocrPause: "Pause",
     ocrResume: "Resume",
     ocrUnavailable: "Tesseract was not found, so text recognition waits. Reinstall RootMind to add it.",
+  },
+  mail: {
+    title: "E-mail accounts",
+    none: "No e-mail accounts yet.",
+    loadError: (msg: string) => `Could not load the accounts: ${msg}`,
+    addTitle: "Add account",
+    username: "E-mail address or user name",
+    password: "Password", // pragma: allowlist secret
+    host: "IMAP server",
+    add: "Add",
+    adding: "Signing in …",
+    added: "Added. The e-mails are being indexed.",
+    remove: (name: string) => `Remove ${name}`,
+    newPassword: "New password", // pragma: allowlist secret
+    passwordSaved: "Password saved.", // pragma: allowlist secret
+    loginRefused:
+      "The mail server did not accept the user name or password. Some providers need an app password for IMAP.",
+    noConnection: "The mail server cannot be reached. Check its name and the internet connection.",
+    gone: "The e-mail is no longer in the mailbox.",
+    show: "Show e-mail",
+    from: "From",
+    to: "To",
+    cc: "Cc",
+    date: "Date",
+    folder: "Folder",
+    noSubject: "(no subject)",
+    attachments: "Attachments",
   },
   folders: {
     subtitle: "Folders to be indexed.",

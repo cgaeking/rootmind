@@ -733,6 +733,10 @@ must be valid.
   scripts or shortcuts through the opener. The allowed types include HTML and
   Office files, which open in their default applications with those
   applications' own protections.
+- An e-mail attachment is fetched when you open it, saved in the app's cache
+  folder (emptied at the next start) and opened in the default program. Only
+  documents, text files and pictures open, no HTML. On Windows the file is
+  marked as coming from the internet, so Office uses Protected View.
 
 ### Untrusted files and parsers
 

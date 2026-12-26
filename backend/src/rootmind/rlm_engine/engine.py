@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import tools
-from ..config import EFFORT_ORDER, OLLAMA_DEFAULT_BASE_URL, AppConfig
+from ..config import EFFORT_ORDER, OLLAMA_DEFAULT_BASE_URL, AppConfig, mail_kind
 from ..database.repository import DocumentRepository
 from ..tools import ToolContext
 
@@ -1565,6 +1565,8 @@ class KnowledgeBaseEngine:
             }
             if page:
                 source["page"] = page
+            if kind := mail_kind(self.config.connectors, meta):
+                source["mail"] = kind
             return source
 
         def read_location(doc_id: str, start_char: int | None, end: int) -> str | None:

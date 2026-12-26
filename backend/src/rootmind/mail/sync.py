@@ -19,6 +19,7 @@ from pathlib import PurePath
 from typing import TYPE_CHECKING
 
 from .. import ocr
+from ..config import MAIL_FILE_TYPE
 from ..database.models import MailDocument, MailPlace
 from ..indexer.parser import DocumentParser
 from . import message
@@ -30,7 +31,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-MAIL_FILE_TYPE = "eml"
 NO_SUBJECT = "(no subject)"
 
 

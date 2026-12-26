@@ -74,6 +74,7 @@ export function toSources(results: SearchResult[]): QuerySource[] {
     file_name: r.file_name,
     file_path: r.file_path,
     page: r.page,
+    mail: r.mail,
     // Strip FTS highlight markers (**match**); undefined when no snippet was loaded.
     snippet: r.snippet ? r.snippet.replace(/\*\*/g, "").trim() : undefined,
   }));

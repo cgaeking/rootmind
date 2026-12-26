@@ -221,7 +221,15 @@ def add_mail_routes(router: APIRouter, app_state: Any, configured_meta: Any) -> 
     @router.get("/documents/{doc_id}/mail/attachments/{index}", tags=["Mail"])
     def read_mail_attachment(doc_id: str, index: int):
         """One attachment of a hit's e-mail, read live from the mail server."""
-        _row, _folder, mail = fetch(doc_id)
+        return attachment_response(fetch(doc_id)[2], index)
+
+    @router.get("/documents/{doc_id}/mail/attachment", tags=["Mail"])
+    def read_own_attachment(doc_id: str):
+        """The attachment that the hit itself is, read live from the mail server."""
+        row, _folder, mail = fetch(doc_id)
+        return attachment_response(mail, -1 if row.attachment is None else row.attachment)
+
+    def attachment_response(mail: message.Mail, index: int) -> Response:
         if not 0 <= index < len(mail.attachments):
             raise HTTPException(status_code=404, detail="No such attachment")
         attachment = mail.attachments[index]

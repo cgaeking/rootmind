@@ -225,11 +225,13 @@ class SyncManager:
         Returns:
             Status dictionary with connector info and counts.
         """
-        statuses = self.db.get_all_sync_statuses()
-
-        connector_statuses = {}
-        for status in statuses:
-            connector_statuses[status.connector_name] = status.to_dict()
+        # A removed folder keeps its row until its index is deleted (in the background).
+        configured = {c.name for c in self.config.connectors} | set(self.connectors)
+        connector_statuses = {
+            status.connector_name: status.to_dict()
+            for status in self.db.get_all_sync_statuses()
+            if status.connector_name in configured
+        }
 
         # Add connectors without status
         for name in self.connectors:

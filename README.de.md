@@ -55,7 +55,7 @@ https://github.com/user-attachments/assets/d3cc0249-a550-4de5-ae6b-55c1291a282f
    dann **Trotzdem ausführen** (der Installer ist noch nicht signiert).
 2. **Ordner hinzufügen.** Starte RootMind und füge unter **Ordner** einen
    Ordner mit deinen Dokumenten hinzu. Die Indizierung beginnt nach etwa einer
-   Minute.
+   Minute. E-Mails: füge unter **E-Mail-Konten** ein IMAP-Konto hinzu.
 3. **Fragen.** Im **Chat** mit Haken bei **Nur Suche** suchst du ohne API-Key.
    Für Antworten mit Quellen speicherst du unter **Einstellungen** einen
    API-Key von Anthropic, OpenAI oder xAI oder wählst
@@ -327,6 +327,12 @@ Das vollständige Bedrohungsmodell steht in [SECURITY.md](SECURITY.md)
   aus und wird pro Ordner eingeschaltet. Sie erkennt im Hintergrund eine
   Seite nach der anderen; ein großes Scan-Archiv ist erst nach Stunden
   vollständig durchsuchbar.
+- E-Mail-Konten laufen über IMAP mit Passwort; die Anmeldung über die Webseite
+  des Anbieters (OAuth) wird nicht unterstützt. Gmail braucht ein App-Passwort,
+  Microsoft-Konten (Outlook.com, Microsoft 365) nehmen für IMAP keine
+  Passwörter mehr an. Der erste Durchlauf liest das ganze Postfach und kann
+  Stunden dauern. Anhänge kommen von Fremden und werden gelesen, ohne dass du
+  sie öffnest; siehe [SECURITY.md](SECURITY.md#e-mail-accounts).
 - Alte `.doc`- und `.xls`-Dateien gehen an die DOCX- und XLSX-Parser und
   lassen sich meist nicht parsen.
 - Kein Streaming: Die Desktop-App wartet auf die vollständige Antwort.

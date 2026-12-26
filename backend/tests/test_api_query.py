@@ -67,7 +67,13 @@ def test_sources_carry_their_page(api, use_fake):
     body = api.post("/query", json={"question": "Total due?"}).json()
 
     assert body["sources"] == [
-        {"id": invoice, "file_name": "invoice.pdf", "file_path": "invoice.pdf", "page": "Page 2"}
+        {
+            "id": invoice,
+            "file_name": "invoice.pdf",
+            "file_path": "invoice.pdf",
+            "page": "Page 2",
+            "mail": None,
+        }
     ]
     assert body["tool_calls"][0]["input"] == {"doc_id": invoice, "start_char": start}
 

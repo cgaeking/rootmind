@@ -15,6 +15,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The connector type of an e-mail account (rootmind.mail).
 MAIL_TYPE = "imap"
+# The file type of an e-mail in the index; attachments keep their own.
+MAIL_FILE_TYPE = "eml"
 
 LlmProvider = Literal["anthropic", "openai", "xai", "ollama"]
 
@@ -161,6 +163,17 @@ class ConnectorConfig(BaseModel):
     ocr: bool = False
     # The e-mail account of a connector of type "imap".
     mail: MailAccountConfig | None = None
+
+
+def mail_kind(connectors: list[ConnectorConfig], document: dict) -> str | None:
+    """ "message" for an e-mail, "attachment" for one of its files, None for a file on disk.
+
+    ``document`` holds the ``connector_name`` and ``file_type`` of an indexed document.
+    """
+    name = document.get("connector_name")
+    if not any(c.name == name and c.type == MAIL_TYPE for c in connectors):
+        return None
+    return "message" if document.get("file_type") == MAIL_FILE_TYPE else "attachment"
 
 
 class IndexerConfig(BaseModel):

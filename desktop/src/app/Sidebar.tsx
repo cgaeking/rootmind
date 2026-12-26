@@ -12,6 +12,7 @@ import styles from "./Sidebar.module.css";
 const navItems: { to: string; label: keyof typeof labels.nav; icon: NavIconName }[] = [
   { to: "/chat", label: "chat", icon: "chat" },
   { to: "/folders", label: "folders", icon: "folder" },
+  { to: "/mail", label: "mail", icon: "mail" },
   { to: "/status", label: "status", icon: "chart" },
   { to: "/settings", label: "settings", icon: "settings" },
 ];
