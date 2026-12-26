@@ -413,6 +413,7 @@ export const labels = {
     openFolderTitle: "Ordner im Explorer öffnen",
     openFileTitle: (path: string) => `Öffnen: ${path}`,
     openFileDefaultTitle: "Datei öffnen",
+    openPageTitle: (n: number) => `Seite ${n} öffnen`,
     inputPlaceholder: "Frage eingeben … (Enter zum Senden, Shift+Enter = neue Zeile)",
     searchOnly: "Nur Suche",
     stop: "Stopp",

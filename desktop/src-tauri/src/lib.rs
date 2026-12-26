@@ -7,6 +7,7 @@ mod conversations;
 mod imagepath;
 #[cfg(target_os = "linux")]
 mod linux;
+mod pdfpage;
 mod procnet;
 mod proof;
 mod service;
@@ -54,6 +55,7 @@ pub fn run() {
             conversations::list_conversations,
             conversations::delete_conversation,
             app::app_mode,
+            pdfpage::open_pdf_page,
             service::service_info,
             service::service_connect,
             service::service_set_mcp,

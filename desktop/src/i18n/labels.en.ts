@@ -408,6 +408,7 @@ export const labels = {
     openFolderTitle: "Open folder in Explorer",
     openFileTitle: (path: string) => `Open: ${path}`,
     openFileDefaultTitle: "Open file",
+    openPageTitle: (n: number) => `Open page ${n}`,
     inputPlaceholder: "Type a question … (Enter to send, Shift+Enter for a new line)",
     searchOnly: "Search only",
     stop: "Stop",
