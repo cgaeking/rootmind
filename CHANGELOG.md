@@ -4,10 +4,6 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
-### Fixed
-
-- Chat: answers name an e-mail by its subject and date and a file by its name, no longer by an internal document id ([#148](https://github.com/cgaeking/rootmind/issues/148)).
-
 ## [2.12.0] - 2026-12-26
 
 ### Added
