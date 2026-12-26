@@ -4,8 +4,13 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+### Added
+
+- Desktop › Chat: the preview of an e-mail has **Open in mail program**, which opens a copy of the e-mail in the default program for `.eml` files, for example Outlook or Thunderbird. It is only shown when such a program is set ([#149](https://github.com/cgaeking/rootmind/issues/149)).
+
 ### Fixed
 
+- Chat: answers name an e-mail by its subject and date and a file by its name, no longer by an internal document id ([#148](https://github.com/cgaeking/rootmind/issues/148)).
 - Indexing no longer stops with "database is locked" when text recognition (OCR) writes to a large index at the same time: each waits for the other for up to a minute.
 - Status: after an interrupted run, a folder or e-mail account shows how much of it is indexed instead of "0 / 0", and a database error is shown by its cause, without the SQL.
 
