@@ -10,6 +10,7 @@ All notable changes to RootMind are documented in this file. The format is based
 
 - MCP and chat: `search_documents`, `search_fuzzy` and `list_documents` filter e-mails and their attachments by `sender` and `recipient` (To or Cc), by any part of the name or address.
 - MCP and chat: `read_document` and `get_document_info` name the attachments of an e-mail and the e-mail of an attachment with their document ids. No new indexing is needed for either.
+- E-mail accounts: **Ignore spam and trash** keeps both folders and their subfolders out of the index; if they are indexed already, they leave it at the next run. Text recognized in their attachments (OCR) is deleted too, as for every e-mail that leaves the index. It is on for new accounts and off for existing ones ([#157](https://github.com/cgaeking/rootmind/issues/157)).
 
 ## [2.13.0] - 2026-12-26
 

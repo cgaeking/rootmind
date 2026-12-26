@@ -10,7 +10,7 @@ vi.mock("../api/mail", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/mail")>()),
   getMailAccounts: vi.fn(),
   saveMailAccount: vi.fn(),
-  setMailOcr: vi.fn(),
+  updateMailAccount: vi.fn(),
   removeMailAccount: vi.fn(),
 }));
 
@@ -23,6 +23,7 @@ const ANNA: MailAccount = {
   host: "imap.example.org",
   port: 993,
   ocr: false,
+  ignore_spam_trash: false,
 };
 let stored: MailAccount[];
 
@@ -62,6 +63,7 @@ describe("MailScreen", () => {
       username: "anna@example.org",
       password: "pw", // pragma: allowlist secret
       host: "imap.example.org",
+      ignore_spam_trash: true,
     });
     expect(screen.getByText("anna@example.org")).toBeTruthy();
     expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
@@ -85,10 +87,10 @@ describe("MailScreen", () => {
     expect((screen.getByLabelText("E-mail address or user name") as HTMLInputElement).value).toBe("anna");
   });
 
-  it("changes the password, OCR and removes an account", async () => {
+  it("changes the password, OCR, spam and trash, and removes an account", async () => {
     stored = [ANNA];
-    vi.mocked(api.setMailOcr).mockImplementation(async () => {
-      stored = [{ ...ANNA, ocr: true }];
+    vi.mocked(api.updateMailAccount).mockImplementation(async (_name, change) => {
+      stored = [{ ...stored[0], ...change }];
       return stored[0];
     });
     vi.mocked(api.removeMailAccount).mockImplementation(async () => {
@@ -108,8 +110,16 @@ describe("MailScreen", () => {
       port: 993,
     });
 
-    fireEvent.click(screen.getByRole("checkbox"));
-    await waitFor(() => expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(true));
+    const box = (label: string) => screen.getAllByLabelText(label)[0] as HTMLInputElement;
+    for (const label of ["Turn on text recognition (OCR)", "Ignore spam and trash"]) {
+      expect(box(label).checked).toBe(false);
+      fireEvent.click(box(label));
+      await waitFor(() => expect(box(label).checked).toBe(true));
+    }
+    expect(vi.mocked(api.updateMailAccount).mock.calls).toEqual([
+      ["mail-anna", { ocr: true }],
+      ["mail-anna", { ignore_spam_trash: true }],
+    ]);
     fireEvent.click(screen.getByRole("button", { name: "Remove anna@example.org" }));
     await screen.findByText("No e-mail accounts yet.");
     expect(api.removeMailAccount).toHaveBeenCalledWith("mail-anna");

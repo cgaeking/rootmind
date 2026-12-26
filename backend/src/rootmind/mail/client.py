@@ -28,7 +28,36 @@ HEADER_BATCH = 200
 # imaplib refuses longer lines; the UID list of a large folder is one line.
 imaplib._MAXLINE = max(imaplib._MAXLINE, 20_000_000)  # type: ignore[attr-defined]
 
-_LIST = re.compile(rb'\((?P<flags>[^)]*)\) (?:"(?:[^"\\]|\\.)*"|NIL) (?P<name>.+)', re.DOTALL)
+_LIST = re.compile(
+    rb'\((?P<flags>[^)]*)\) (?P<delimiter>"(?:[^"\\]|\\.)*"|NIL) (?P<name>.+)', re.DOTALL
+)
+# How spam and trash folders are usually called, for servers that do not mark them.
+_USUAL_NAMES = {
+    b"\\junk": {
+        "spam",
+        "spam-verdacht",
+        "spamverdacht",
+        "junk",
+        "junk email",
+        "junk e-mail",
+        "junk-e-mail",
+        "junk mail",
+        "bulk mail",
+        "unerwünscht",
+        "unerwünschte werbung",
+    },
+    b"\\trash": {
+        "trash",
+        "bin",
+        "deleted",
+        "deleted items",
+        "deleted messages",
+        "papierkorb",
+        "gelöscht",
+        "gelöschte elemente",
+        "gelöschte objekte",
+    },
+}
 _UID = re.compile(rb"\bUID (\d+)")
 _SIZE = re.compile(rb"\bRFC822\.SIZE (\d+)")
 _KEY_FIELDS = "MESSAGE-ID DATE FROM SUBJECT"
@@ -42,6 +71,43 @@ class MailError(OSError):
 
 class MailLoginError(MailError):
     """The server refused the user name or password."""
+
+
+@dataclass(frozen=True)
+class MailFolder:
+    #: As the server writes it; needed to open the folder.
+    name: str
+    #: Spam or trash, or a folder inside one of them.
+    unwanted: bool
+
+
+@dataclass(frozen=True)
+class _Listed:
+    name: str
+    delimiter: str
+    flags: frozenset[bytes]
+
+    def usual_name(self) -> str:
+        """The name to compare with the usual ones; "" for a folder the user filed deeper.
+
+        Some servers keep every folder below INBOX, Gmail its own below "[Gmail]".
+        """
+        parent, found, name = (
+            self.name.rpartition(self.delimiter) if self.delimiter else ("", "", self.name)
+        )
+        if found and parent.upper() != "INBOX" and not re.fullmatch(r"\[[^\]]*\]", parent):
+            return ""
+        return folder_label(name).strip().casefold()
+
+
+def _unwanted(listed: list[_Listed]) -> list[_Listed]:
+    """The spam and trash folders: those the server marks, else those with a usual name."""
+    found = []
+    for mark, names in _USUAL_NAMES.items():
+        found += [f for f in listed if mark in f.flags] or [
+            f for f in listed if f.usual_name() in names
+        ]
+    return [f for f in found if f.name.upper() != "INBOX"]
 
 
 @dataclass(frozen=True)
@@ -72,6 +138,12 @@ def folder_label(raw: str) -> str:
         return re.sub(r"&([A-Za-z0-9+,]*)-", decode, raw)
     except ValueError:
         return raw
+
+
+def _unquoted(text: str) -> str:
+    if text.startswith('"') and text.endswith('"') and len(text) > 1:
+        return re.sub(r"\\(.)", r"\1", text[1:-1])
+    return text
 
 
 def message_key(header: bytes) -> str:
@@ -196,22 +268,48 @@ class Mailbox:
 
     # --- reading --------------------------------------------------------------------
 
-    def folders(self) -> list[str]:
-        """The raw names of every folder that can hold messages."""
-        names = []
-        for item in self._run("list"):
+    def _list(self) -> list[Any]:
+        if b"SPECIAL-USE" in b" ".join(self._run("capability")).upper().split():
+            # Some servers mark spam and trash only when asked (RFC 6154).
+            try:
+                return self._run("list", '""', '"*" RETURN (SPECIAL-USE)')
+            except MailError:
+                if not self.connected:
+                    raise
+        return self._run("list")
+
+    def folders(self) -> list[MailFolder]:
+        """Every folder that can hold messages."""
+        listed = []
+        for item in self._list():
             # A name with special characters arrives as a literal: (head, name).
             line = item[0].rsplit(b"{", 1)[0] + item[1] if isinstance(item, tuple) else item
             match = _LIST.match(line or b"")
-            if not match or b"\\noselect" in match["flags"].lower():
+            if not match:
                 continue
-            name = match["name"].decode("utf-8", "surrogateescape")
-            if name.startswith('"') and name.endswith('"') and len(name) > 1:
-                name = re.sub(r"\\(.)", r"\1", name[1:-1])
-            names.append(name)
-        if not names:
+            delimiter = match["delimiter"].decode("utf-8", "surrogateescape")
+            listed.append(
+                _Listed(
+                    _unquoted(match["name"].decode("utf-8", "surrogateescape")),
+                    "" if delimiter == "NIL" else _unquoted(delimiter),
+                    frozenset(match["flags"].lower().split()),
+                )
+            )
+        unwanted = _unwanted(listed)
+        folders = [
+            MailFolder(
+                f.name,
+                any(
+                    f.name == u.name or (u.delimiter and f.name.startswith(u.name + u.delimiter))
+                    for u in unwanted
+                ),
+            )
+            for f in listed
+            if b"\\noselect" not in f.flags
+        ]
+        if not folders:
             raise MailError("The mail server lists no folders.")
-        return names
+        return folders
 
     def _examine(self, folder: str) -> None:
         quoted = '"' + folder.replace("\\", "\\\\").replace('"', '\\"') + '"'

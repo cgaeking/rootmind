@@ -26,12 +26,16 @@ class Folder:
     validity: int = 1
     next_uid: int = 1
     messages: dict[int, bytes] = field(default_factory=dict)
+    #: What the server marks it as, e.g. "\\Junk".
+    flag: str = ""
 
 
 class ImapServer:
     def __init__(self, folder: Path) -> None:
         self.folders: dict[str, Folder] = {"INBOX": Folder()}
         self.password = PASSWORD
+        #: Marks folders: "always", on "request", "refused" (offers it, but answers BAD).
+        self.special_use = "request"
         self.log: list[str] = []
         self.downloads: list[tuple[str, int]] = []
         #: Close the connection instead of answering the n-th download from now.
@@ -101,7 +105,8 @@ class _Session:
 
     def answer(self, command: str, args: str) -> str | None:
         if command == "CAPABILITY":
-            self.send("* CAPABILITY IMAP4REV1 AUTH=PLAIN")
+            offered = "" if self.server.special_use == "always" else " SPECIAL-USE"
+            self.send("* CAPABILITY IMAP4REV1 AUTH=PLAIN" + offered)
             return "OK"
         if command == "AUTHENTICATE":
             self.send("+ ")
@@ -117,8 +122,13 @@ class _Session:
             )
         if command == "LIST":
             self.send('* LIST (\\Noselect \\HasChildren) "/" "[Provider]"')
-            for name in self.server.folders:
-                self.send(f'* LIST (\\HasNoChildren) "/" "{name}"')
+            asked = "RETURN" in args
+            if asked and self.server.special_use != "request":
+                return "BAD unknown option"
+            for name, folder in self.server.folders.items():
+                marked = folder.flag and (asked or self.server.special_use == "always")
+                flag = f" {folder.flag}" if marked else ""
+                self.send(f'* LIST (\\HasNoChildren{flag}) "/" "{name}"')
             return "OK"
         if command == "EXAMINE":
             self.name = re.sub(r"\\(.)", r"\1", args.strip('"'))

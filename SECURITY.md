@@ -704,7 +704,10 @@ must be valid.
   SYSTEM. This is a larger risk than indexing your own folders, because you do
   not choose the files. Attachments above `indexer.max_file_size_mb` and
   Office files that unpack to more than 500 MB are not parsed.
-- **Every folder is indexed**, also spam and trash.
+- **Spam and trash are left out for new accounts** (**Ignore spam and trash**).
+  RootMind finds these folders by the server's marks, else by their usual
+  German and English names; one with another name is indexed. Accounts added
+  before this setting existed index every folder until you turn it on.
 - E-mails are shown as plain text. HTML is reduced to its text, and no remote
   content is loaded.
 - Attachments are sent to the app as `application/octet-stream`, whatever type
