@@ -6,13 +6,13 @@ import {
   getOcrStatus,
   getProgress,
   getRecentIndexed,
-  getStatistics,
   getStatus,
   pauseOcr,
   refreshIndex,
   resumeOcr,
 } from "../api/rlm";
 import { ApiError } from "../api/client";
+import { lastStatus, loadStatistics, rememberStatus } from "../state/statusCache";
 import type { OcrStatus, ProgressResponse, RecentDoc, Statistics, StatusResponse } from "../types/api";
 import { Badge, Banner, Button, Row, Section } from "../components/ui";
 import { displayPath } from "../utils/paths";
@@ -57,13 +57,14 @@ function fmtTime(iso: string | null): string {
     : d.toLocaleTimeString(labels.locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
-function Stat({ value, label, title }: { value: string; label: string; title?: string }) {
+/** A tile. Without a value it is a placeholder of the same size, without a label too. */
+function Stat({ value, label, title }: { value?: string; label?: string; title?: string }) {
   return (
     <div className="stat">
       <div className="stat-value" title={title}>
-        {value}
+        {value ?? <span className="skeleton" aria-hidden="true">0000</span>}
       </div>
-      <div className="stat-label">{label}</div>
+      <div className="stat-label">{label ?? <span className="skeleton" aria-hidden="true">0000</span>}</div>
     </div>
   );
 }
@@ -73,10 +74,14 @@ export function StatusScreen() {
   // The backend the shown numbers belong to (null while unreachable).
   const live = useLiveBackend();
 
-  const [status, setStatus] = useState<StatusResponse | null>(null);
-  const [stats, setStats] = useState<Statistics | null>(null);
+  const [status, setStatus] = useState<StatusResponse | null>(
+    () => lastStatus(live).status ?? null,
+  );
+  const [stats, setStats] = useState<Statistics | null>(() => lastStatus(live).stats ?? null);
+  // Loading failed: show no number instead of a placeholder that never ends.
+  const [statsFailed, setStatsFailed] = useState(false);
   const [progress, setProgress] = useState<ProgressResponse | null>(null);
-  const [recent, setRecent] = useState<RecentDoc[]>([]);
+  const [recent, setRecent] = useState<RecentDoc[]>(() => lastStatus(live).recent ?? []);
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [ocr, setOcr] = useState<OcrStatus | null>(null);
@@ -86,10 +91,13 @@ export function StatusScreen() {
   // Statistics are heavier (full DB scan) -> only on mount and after a sync finishes.
   const loadStats = useCallback(async (url: string) => {
     try {
-      const st = await getStatistics();
-      if (isLive(url)) setStats(st);
+      const st = await loadStatistics(url);
+      if (!isLive(url)) return;
+      setStats(st);
+      setStatsFailed(false);
     } catch {
       /* keep last value */
+      if (isLive(url)) setStatsFailed(true);
     }
   }, []);
 
@@ -100,6 +108,7 @@ export function StatusScreen() {
         const s = await getStatus();
         if (!isLive(url)) return;
         setStatus(s);
+        rememberStatus(url, { status: s });
         setError(null);
         if (s.is_running) {
           try {
@@ -120,7 +129,10 @@ export function StatusScreen() {
         }
         try {
           const docs = (await getRecentIndexed(15)).documents;
-          if (isLive(url)) setRecent(docs);
+          if (isLive(url)) {
+            setRecent(docs);
+            rememberStatus(url, { recent: docs });
+          }
         } catch {
           /* recent list is best-effort */
         }
@@ -134,12 +146,15 @@ export function StatusScreen() {
   );
 
   // Poll while the screen is open and the backend is reachable. Another
-  // backend (or a lost connection) first clears what was shown.
+  // backend (or a lost connection) first replaces what was shown with the
+  // last numbers of that backend, if there are any.
   useEffect(() => {
-    setStatus(null);
-    setStats(null);
+    const last = lastStatus(live);
+    setStatus(last.status ?? null);
+    setStats(last.stats ?? null);
+    setStatsFailed(false);
     setProgress(null);
-    setRecent([]);
+    setRecent(last.recent ?? []);
     setError(null);
     setActionMsg(null);
     setOcr(null);
@@ -186,6 +201,9 @@ export function StatusScreen() {
     progress && progress.total > 0
       ? Math.min(100, Math.round((progress.processed / progress.total) * 100))
       : 0;
+  const number = (format: (s: Statistics) => string) =>
+    stats ? format(stats) : statsFailed ? "—" : undefined;
+  const fileTypes = stats && Object.entries(stats.file_types).sort((a, b) => b[1] - a[1]);
 
   return (
     <div className="screen">
@@ -197,27 +215,29 @@ export function StatusScreen() {
         <Banner tone="err">{labels.status.loadError(error)}</Banner>
       )}
 
-      {status && (
+      {live && (
         <>
           <Section
             title={labels.status.overviewTitle}
             description={labels.status.overviewDesc}
             actions={
-              syncing ? <Badge tone="ok">{labels.status.syncing}</Badge> : <Badge tone="muted">{labels.status.ready}</Badge>
+              !status ? null : syncing ? (
+                <Badge tone="ok">{labels.status.syncing}</Badge>
+              ) : (
+                <Badge tone="muted">{labels.status.ready}</Badge>
+              )
             }
           >
-            {stats && (
-              <div className="stat-grid">
-                <Stat value={fmtNum(stats.total_documents)} label={labels.status.statDocuments} />
-                <Stat value={fmtNum(stats.indexed_documents)} label={labels.status.statIndexed} />
-                <Stat value={fmtBytes(stats.total_size_bytes)} label={labels.status.statFileSize} />
-                <Stat
-                  value={fmtCompact(stats.total_content_chars)}
-                  label={labels.status.statChars}
-                  title={labels.status.statCharsTitle(fmtNum(stats.total_content_chars))}
-                />
-              </div>
-            )}
+            <div className="stat-grid" aria-busy={!stats && !statsFailed}>
+              <Stat value={number((s) => fmtNum(s.total_documents))} label={labels.status.statDocuments} />
+              <Stat value={number((s) => fmtNum(s.indexed_documents))} label={labels.status.statIndexed} />
+              <Stat value={number((s) => fmtBytes(s.total_size_bytes))} label={labels.status.statFileSize} />
+              <Stat
+                value={number((s) => fmtCompact(s.total_content_chars))}
+                label={labels.status.statChars}
+                title={stats ? labels.status.statCharsTitle(fmtNum(stats.total_content_chars)) : undefined}
+              />
+            </div>
 
             {syncing && progress && progress.total > 0 && (
               <div style={{ marginTop: 4 }}>
@@ -238,7 +258,7 @@ export function StatusScreen() {
             )}
 
             <Row>
-              <Button onClick={() => void startSync()} disabled={syncing}>
+              <Button onClick={() => void startSync()} disabled={!status || syncing}>
                 {syncing ? labels.status.indexingRunning : labels.status.updateIndex}
               </Button>
               {actionMsg && <span className="muted">{actionMsg}</span>}
@@ -289,60 +309,64 @@ export function StatusScreen() {
             </Section>
           )}
 
-          <Section title={labels.status.recentTitle} actions={<Badge tone="muted">{recent.length}</Badge>}>
-            {recent.length === 0 && <p className="muted">{labels.status.noDocuments}</p>}
-            {recent.map((d) => (
-              <Row key={d.doc_id}>
-                <span
-                  style={{
-                    flex: 1,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                  title={displayPath(d.file_path)}
-                >
-                  📄 {d.file_name}
-                </span>
-                <Badge tone="muted">{d.file_type}</Badge>
-                <span className="muted">{fmtTime(d.indexed_at)}</span>
-              </Row>
-            ))}
-          </Section>
-
-          <Section title={labels.status.foldersTitle} actions={<Badge tone="muted">{Object.keys(status.connectors).length}</Badge>}>
-            {Object.keys(status.connectors).length === 0 && (
-              <p className="muted">{labels.status.noFolders}</p>
-            )}
-            {Object.values(status.connectors).map((c) => (
-              <div key={c.connector_name} className="screen-card">
-                <Row>
-                  <strong>{c.folder_name ?? c.connector_name}</strong>
-                  {/* Files that could not be read (encrypted, damaged, unknown
-                      format) are not counted here: the user cannot act on
-                      the number. Only a problem with the folder itself shows. */}
-                  {c.is_syncing ? (
-                    <Badge tone="ok">{labels.status.running}</Badge>
-                  ) : c.error_message ? null : (
-                    <Badge tone="muted">{labels.status.ok}</Badge>
-                  )}
+          {status && (
+            <Section title={labels.status.recentTitle} actions={<Badge tone="muted">{recent.length}</Badge>}>
+              {recent.length === 0 && <p className="muted">{labels.status.noDocuments}</p>}
+              {recent.map((d) => (
+                <Row key={d.doc_id}>
+                  <span
+                    style={{
+                      flex: 1,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                    title={displayPath(d.file_path)}
+                  >
+                    📄 {d.file_name}
+                  </span>
+                  <Badge tone="muted">{d.file_type}</Badge>
+                  <span className="muted">{fmtTime(d.indexed_at)}</span>
                 </Row>
-                <span className="muted">
-                  {labels.status.syncSummary(fmtNum(c.documents_indexed), fmtNum(c.documents_total), fmtDate(c.last_sync_at))}
-                </span>
-                {c.error_message && <Banner tone="err">{c.error_message}</Banner>}
-              </div>
-            ))}
-          </Section>
+              ))}
+            </Section>
+          )}
 
-          {stats && Object.keys(stats.file_types).length > 0 && (
+          {status && (
+            <Section title={labels.status.foldersTitle} actions={<Badge tone="muted">{Object.keys(status.connectors).length}</Badge>}>
+              {Object.keys(status.connectors).length === 0 && (
+                <p className="muted">{labels.status.noFolders}</p>
+              )}
+              {Object.values(status.connectors).map((c) => (
+                <div key={c.connector_name} className="screen-card">
+                  <Row>
+                    <strong>{c.folder_name ?? c.connector_name}</strong>
+                    {/* Files that could not be read (encrypted, damaged, unknown
+                        format) are not counted here: the user cannot act on
+                        the number. Only a problem with the folder itself shows. */}
+                    {c.is_syncing ? (
+                      <Badge tone="ok">{labels.status.running}</Badge>
+                    ) : c.error_message ? null : (
+                      <Badge tone="muted">{labels.status.ok}</Badge>
+                    )}
+                  </Row>
+                  <span className="muted">
+                    {labels.status.syncSummary(fmtNum(c.documents_indexed), fmtNum(c.documents_total), fmtDate(c.last_sync_at))}
+                  </span>
+                  {c.error_message && <Banner tone="err">{c.error_message}</Banner>}
+                </div>
+              ))}
+            </Section>
+          )}
+
+          {(fileTypes ? fileTypes.length > 0 : !statsFailed) && (
             <Section title={labels.status.fileTypesTitle}>
-              <div className="stat-grid">
-                {Object.entries(stats.file_types)
-                  .sort((a, b) => b[1] - a[1])
-                  .map(([type, count]) => (
-                    <Stat key={type} value={fmtNum(count)} label={type} />
-                  ))}
+              <div className="stat-grid" aria-busy={!fileTypes}>
+                {fileTypes
+                  ? fileTypes.map(([type, count]) => (
+                      <Stat key={type} value={fmtNum(count)} label={type} />
+                    ))
+                  : [1, 2, 3, 4].map((n) => <Stat key={n} />)}
               </div>
             </Section>
           )}

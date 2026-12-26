@@ -165,6 +165,27 @@ button {
   margin-top: 2px;
 }
 
+/* A loading placeholder: the text in it is invisible and only gives the size. */
+.skeleton {
+  border-radius: 4px;
+  background: var(--border);
+  color: transparent;
+  user-select: none;
+  animation: skeletonPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes skeletonPulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
 .progress {
   height: 8px;
   border-radius: 999px;

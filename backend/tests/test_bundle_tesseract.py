@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import struct
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -96,6 +97,28 @@ def test_a_download_with_another_hash_is_refused(tmp_path):
     assert bt.fetch(item, cache).read_bytes() == b"model"
     source.unlink()  # a cached copy with the right hash is not downloaded again
     assert bt.fetch(item, cache).read_bytes() == b"model"
+
+
+@pytest.mark.parametrize(("code", "failures", "waits"), [(503, 2, [5, 20]), (404, 1, [])])
+def test_an_overloaded_server_is_asked_again(tmp_path, monkeypatch, code, failures, waits):
+    data = b"model"
+    item = bt.Download("https://example.org/x", hashlib.sha256(data).hexdigest(), "x")
+    answers = [urllib.error.HTTPError(item.url, code, "no", None, None)] * failures
+    slept = []
+
+    def download(url, target):
+        if answers:
+            raise answers.pop()
+        target.write_bytes(data)
+
+    monkeypatch.setattr(bt, "_download", download)
+    monkeypatch.setattr(bt.time, "sleep", slept.append)
+    if waits:
+        assert bt.fetch(item, tmp_path).read_bytes() == data
+    else:
+        with pytest.raises(urllib.error.HTTPError):
+            bt.fetch(item, tmp_path)
+    assert slept == waits
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the fake 7-Zip is a shell script")

@@ -31,6 +31,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,6 +73,8 @@ MODELS = (
 
 PROGRAM = "tesseract.exe"
 DOWNLOAD_TIMEOUT_SECONDS = 300
+# GitHub answers 503 for a while when it is overloaded.
+RETRY_AFTER_SECONDS = (5, 20, 60)
 
 
 class BundleError(Exception):
@@ -85,6 +89,12 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _download(url: str, target: Path) -> None:
+    with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:  # noqa: S310 (fixed https URLs)
+        with open(target, "wb") as out:
+            shutil.copyfileobj(response, out)
+
+
 def fetch(item: Download, cache: Path) -> Path:
     """The file of ``item`` in ``cache``, downloaded unless a copy with its hash is there."""
     cache.mkdir(parents=True, exist_ok=True)
@@ -93,9 +103,16 @@ def fetch(item: Download, cache: Path) -> Path:
         return path
     partial = path.with_name(path.name + ".part")
     print(f"Downloading {item.url}")
-    with urllib.request.urlopen(item.url, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:  # noqa: S310 (fixed https URLs)
-        with open(partial, "wb") as out:
-            shutil.copyfileobj(response, out)
+    for wait in (*RETRY_AFTER_SECONDS, None):
+        try:
+            _download(item.url, partial)
+            break
+        except OSError as e:  # URLError and HTTPError too
+            gone = isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429
+            if wait is None or gone:
+                raise
+            print(f"{e}; trying again in {wait} s")
+            time.sleep(wait)
     actual = sha256_of(partial)
     if actual != item.sha256:
         partial.unlink()
