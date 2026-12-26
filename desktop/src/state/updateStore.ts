@@ -65,7 +65,12 @@ export const useUpdateStore = create<UpdateState>()((set, get) => ({
     try {
       const update = await updateCheck();
       // The setting may have been turned off while the request ran.
-      if (get().enabled) set({ available: update });
+      if (!get().enabled) return;
+      // A note belongs to the version it was about; a newer one starts fresh.
+      set((s) => ({
+        available: update,
+        note: update?.version === s.available?.version ? s.note : null,
+      }));
     } catch {
       /* offline or GitHub not reachable: try again next time */
     }

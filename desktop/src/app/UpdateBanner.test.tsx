@@ -120,6 +120,17 @@ describe("UpdateBanner", () => {
     expect(screen.getByRole("button", { name: "What's new" })).toBeTruthy();
   });
 
+  it("offers Update again once a newer version replaces the one that failed", async () => {
+    resetUpdates({ available: WINDOWS, note: "failed" });
+    render(<UpdateBanner />);
+    vi.mocked(updateCheck).mockResolvedValue(WINDOWS);
+    await act(() => useUpdateStore.getState().check());
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    vi.mocked(updateCheck).mockResolvedValue({ ...WINDOWS, version: "3.0.1" });
+    await act(() => useUpdateStore.getState().check());
+    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
+  });
+
   it("keeps Update after the user declined the prompt", async () => {
     vi.mocked(updateInstall).mockResolvedValue({ result: "cancelled" });
     resetUpdates({ available: WINDOWS });
