@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, UIEvent } from "react";
 import { Link } from "react-router-dom";
 import { labels, useLanguage } from "../i18n/labels";
 import { useBackend } from "../hooks/useBackend";
 import { useLiveBackend } from "../hooks/useLiveBackend";
 import { useChatStore } from "../state/chatStore";
+import { openPdfPage } from "../api/pdfPage";
 import { search, getConfig, getDocumentPath, getIndexStatus } from "../api/rlm";
 import { ApiError } from "../api/client";
 import type { QuerySource } from "../types/api";
@@ -19,11 +20,13 @@ import {
   DEFAULT_MAX_ITERATIONS,
   SEARCH_PAGE,
   cancelRun,
+  lacksLocations,
+  loadLocations,
   runRequest,
   toSources,
   useRuns,
 } from "../state/runs";
-import { formatLocations, groupSources } from "../utils/sourceLocations";
+import { formatLocations, groupSources, pdfPages } from "../utils/sourceLocations";
 import styles from "./ChatScreen.module.css";
 
 const SEARCH_MAX = 1000;
@@ -98,6 +101,46 @@ function messageKey(convId: string, messageId: number): string {
   return `${convId}:${messageId}`;
 }
 
+/** Where in the file: for a PDF each page is a link that opens it there, otherwise plain text. */
+function SourceLocations({
+  source,
+  locations,
+  onOpen,
+}: {
+  source: QuerySource;
+  locations: string[];
+  onOpen: (s: QuerySource, page: number) => void;
+}) {
+  if (locations.length === 0) return null;
+  const t = labels.chat.locations;
+  const pages = pdfPages(source, locations);
+  const link = (page: number, text: string) => (
+    <button
+      type="button"
+      className={styles.pageLink}
+      onClick={() => onOpen(source, page)}
+      title={labels.chat.openPageTitle(page)}
+      aria-label={labels.chat.openPageTitle(page)}
+    >
+      {text}
+    </button>
+  );
+  return (
+    <span className={styles.sourceLocation}>
+      {pages.length === 0 && formatLocations(locations, t)}
+      {pages.length === 1 && link(pages[0], t.page(String(pages[0])))}
+      {pages.length > 1 && t.pages("")}
+      {pages.length > 1 &&
+        pages.map((page, i) => (
+          <Fragment key={page}>
+            {i > 0 && ", "}
+            {link(page, String(page))}
+          </Fragment>
+        ))}
+    </span>
+  );
+}
+
 function SourceList({
   sources,
   onOpen,
@@ -107,7 +150,7 @@ function SourceList({
   showHeader = true,
 }: {
   sources: QuerySource[];
-  onOpen: (s: QuerySource) => void;
+  onOpen: (s: QuerySource, page?: number) => void;
   onReveal: (s: QuerySource) => void;
   collapse?: boolean;
   title?: string;
@@ -159,11 +202,7 @@ function SourceList({
               >
                 📄 {s.file_name}
               </button>
-              {locations.length > 0 && (
-                <span className={styles.sourceLocation}>
-                  {formatLocations(locations, labels.chat.locations)}
-                </span>
-              )}
+              <SourceLocations source={s} locations={locations} onOpen={onOpen} />
             </div>
             {s.snippet && <div className={styles.sourceSnippet}>{s.snippet}</div>}
           </div>
@@ -188,6 +227,7 @@ export function ChatScreen() {
 
   const messages = active?.messages ?? NO_MESSAGES;
   const activeId = active?.id;
+  const messageCount = messages.length;
   // The request in flight in this conversation, if any (state/runs.ts). It
   // keeps running while another conversation or screen is open; other
   // conversations can ask meanwhile.
@@ -211,10 +251,11 @@ export function ChatScreen() {
     atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   }
 
+  // A new message scrolls to the end; hits that get their page or description do not.
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
     atEnd.current = true;
-  }, [messages, loadingHere]);
+  }, [activeId, messageCount, loadingHere]);
 
   const liveSteps = run?.steps;
   useEffect(() => {
@@ -258,11 +299,18 @@ export function ChatScreen() {
         limit: newLimit,
         with_snippets: m.descriptionsLoaded,
       });
+      // Keep the locations already shown while the new hits' are looked up.
+      const known = new Map((m.sources ?? []).map((s) => [s.id, s.page]));
+      const sources = toSources(res.results).map((s) => ({ ...s, page: s.page ?? known.get(s.id) }));
       await updateMessage(convId, m.id, (x) => ({
         ...x,
-        sources: toSources(res.results),
+        sources,
         searchLimit: newLimit,
       }));
+      // With descriptions, the hits already came with their locations.
+      if (!m.descriptionsLoaded && lacksLocations(sources)) {
+        void loadLocations(convId, m.id, m.searchQuery, newLimit);
+      }
     } catch (e) {
       setSrcError(e instanceof ApiError ? e.message : String(e));
     } finally {
@@ -301,10 +349,12 @@ export function ChatScreen() {
     return s.file_path;
   }
 
-  async function openSource(s: QuerySource) {
+  /** Open the file, at `page` when the default PDF viewer can (src-tauri/src/pdfpage.rs). */
+  async function openSource(s: QuerySource, page?: number) {
     setSrcError(null);
     try {
       const path = await resolveSourcePath(s);
+      if (page !== undefined && (await openPdfPage(path, page))) return;
       const { openPath } = await import("@tauri-apps/plugin-opener");
       await openPath(path);
     } catch (e) {

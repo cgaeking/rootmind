@@ -6,8 +6,13 @@ vi.mock("../api/rlm", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/rlm")>()),
   askQuestionStream: vi.fn(),
   generateChatTitle: vi.fn(),
+  getDocumentPath: vi.fn(),
 }));
+vi.mock("../api/pdfPage", () => ({ openPdfPage: vi.fn() }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn(async () => {}) }));
 
+import { openPath } from "@tauri-apps/plugin-opener";
+import { openPdfPage } from "../api/pdfPage";
 import * as rlm from "../api/rlm";
 import type { AskStreamOptions } from "../api/rlm";
 import { AbortedError } from "../api/client";
@@ -101,5 +106,64 @@ describe("ChatScreen", () => {
     });
     await vi.waitFor(() => expect(Object.keys(useRuns.getState().runs)).toHaveLength(2));
     for (const run of Object.values(useRuns.getState().runs)) run.abort.abort();
+  });
+
+  describe("source pages", () => {
+    const ABS = "C:/docs/report.pdf";
+
+    async function showSources() {
+      await useChatStore.getState().startConversation([
+        { id: 1, role: "user", text: "Q?" },
+        {
+          id: 2,
+          role: "assistant",
+          text: "A.",
+          sources: [
+            { id: "d1", file_name: "report.pdf", file_path: "report.pdf", page: "Page 12" },
+            { id: "d1", file_name: "report.pdf", file_path: "report.pdf", page: "Page 3" },
+            { id: "d2", file_name: "deck.pptx", file_path: "deck.pptx", page: "Slide 2" },
+          ],
+        },
+      ]);
+      renderChat();
+    }
+
+    async function click(name: string | RegExp) {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name }));
+      });
+    }
+
+    beforeEach(() => {
+      vi.mocked(openPath).mockClear();
+      vi.mocked(openPdfPage).mockReset();
+      vi.mocked(rlm.getDocumentPath).mockResolvedValue({ abs_path: ABS } as Awaited<
+        ReturnType<typeof rlm.getDocumentPath>
+      >);
+    });
+
+    it("opens a PDF at the page that was clicked", async () => {
+      vi.mocked(openPdfPage).mockResolvedValue(true);
+      await showSources();
+      expect(document.body.textContent).toContain("Pages 3, 12");
+      await click("Open page 12");
+      expect(openPdfPage).toHaveBeenCalledWith(ABS, 12);
+      expect(openPath).not.toHaveBeenCalled();
+    });
+
+    it("opens the file normally when the viewer takes no page", async () => {
+      vi.mocked(openPdfPage).mockResolvedValue(false);
+      await showSources();
+      await click("Open page 3");
+      expect(openPath).toHaveBeenCalledWith(ABS);
+    });
+
+    it("opens the file as before by its name, and shows slides as plain text", async () => {
+      await showSources();
+      await click(/report\.pdf/);
+      expect(openPath).toHaveBeenCalledWith(ABS);
+      expect(openPdfPage).not.toHaveBeenCalled();
+      expect(screen.getByText("Slide 2").tagName).toBe("SPAN");
+    });
   });
 });

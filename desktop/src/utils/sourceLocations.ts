@@ -16,14 +16,15 @@ export interface GroupedSource {
 }
 
 /**
- * One entry per file, in the order the files first appear, with the
+ * One entry per file (by id, or path without one), in the order the files first appear, with the
  * locations of all its entries ("Page 3", "Slide 2", "Sheet: Costs", as the
  * backend names them). The first entry's fields (snippet, id) are kept.
  */
 export function groupSources(sources: QuerySource[]): GroupedSource[] {
   const byFile = new Map<string, GroupedSource>();
   for (const s of sources) {
-    const key = s.file_path || s.file_name;
+    // Paths are relative to their folder, so two folders can hold the same one.
+    const key = s.id || s.file_path || s.file_name;
     let g = byFile.get(key);
     if (!g) {
       g = { source: s, locations: [] };
@@ -37,6 +38,16 @@ export function groupSources(sources: QuerySource[]): GroupedSource[] {
 const PAGE = /^Page (\d+)$/;
 const SLIDE = /^Slide (\d+)$/;
 const SHEET = /^Sheet: (.+)$/;
+
+/** The pages of a PDF among `locations`, sorted; each can be opened on its own. */
+export function pdfPages(source: QuerySource, locations: string[]): number[] {
+  if (!/\.pdf$/i.test(source.file_name)) return [];
+  const pages = locations.flatMap((loc) => {
+    const m = loc.match(PAGE);
+    return m ? [Number(m[1])] : [];
+  });
+  return [...new Set(pages)].sort((a, b) => a - b);
+}
 
 /**
  * The locations of one file for display, in the app's language: pages and

@@ -7,6 +7,8 @@ All notable changes to RootMind are documented in this file. The format is based
 ### Added
 
 - Desktop: update notice. The app asks GitHub for the latest release at start and once a day and shows "RootMind X.Y.Z is available." with **Update**, **What's new** and **Later** (hides it until the next start). On Windows, **Update** downloads the installer, checks it against the release's `SHA256SUMS.txt` (on a mismatch it is deleted and nothing is started) and starts it; the installer updates app and service in place. On Linux the notice offers the .deb, .rpm or AppImage and the command to install it; the app installs no packages. The request carries only the app version and nothing about documents, folders or use. Settings › Appearance › **Check for updates** (on by default) turns it off; then no request goes to GitHub. Prereleases are never offered.
+- Desktop › Chat: each page of a PDF source is a link that opens the file at that page. This works on Windows with Edge, Chrome, Firefox, Brave or Adobe Acrobat/Reader as the default PDF viewer; with any other viewer, and on Linux, the file opens at its start as before.
+- Desktop › Chat, search only: the hits show their page, slide or sheet too, with the same links. The list appears as fast as before and the locations follow.
 
 ## [2.10.2] - 2026-12-06
 

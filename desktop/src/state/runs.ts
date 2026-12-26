@@ -73,9 +73,41 @@ export function toSources(results: SearchResult[]): QuerySource[] {
     id: r.doc_id,
     file_name: r.file_name,
     file_path: r.file_path,
+    page: r.page,
     // Strip FTS highlight markers (**match**); undefined when no snippet was loaded.
     snippet: r.snippet ? r.snippet.replace(/\*\*/g, "").trim() : undefined,
   }));
+}
+
+/** File types whose text has pages, slides or sheets. */
+const HAS_LOCATIONS = /\.(pdf|pptx|xlsx?)$/i;
+
+/**
+ * Add the page, slide or sheet of each hit to a search's result list. The
+ * list itself comes without them, because finding them reads the documents'
+ * text; they follow as soon as they are known. Quiet on failure.
+ */
+export async function loadLocations(convId: string, messageId: number, q: string, limit: number) {
+  const pages = new Map<string, string>();
+  try {
+    const res = await search(q, { limit, with_snippets: true });
+    for (const r of res.results) if (r.page) pages.set(r.doc_id, r.page);
+  } catch {
+    return; // the hits work without a location
+  }
+  if (pages.size === 0) return;
+  await useChatStore.getState().updateConversation(convId, (msgs) =>
+    msgs.map((m) =>
+      m.id === messageId && m.searchQuery === q
+        ? { ...m, sources: m.sources?.map((s) => ({ ...s, page: s.page ?? pages.get(s.id ?? "") })) }
+        : m,
+    ),
+  );
+}
+
+/** Whether any of `sources` can have a location that is not known yet. */
+export function lacksLocations(sources: QuerySource[] | undefined): boolean {
+  return !!sources?.some((s) => !s.page && HAS_LOCATIONS.test(s.file_name));
 }
 
 export function isRunning(convId: string | undefined): boolean {
@@ -193,6 +225,10 @@ export async function runRequest(conv: Conversation, q: string, isQuestion: bool
       return { runs, unread: onScreen ? s.unread : { ...s.unread, [convId]: true } };
     });
     updateBusy();
+  }
+
+  if (assistant.searchMode && lacksLocations(assistant.sources)) {
+    void loadLocations(convId, assistantId, q, SEARCH_PAGE);
   }
 
   // Refine the auto-title via the LLM after the first real exchange.

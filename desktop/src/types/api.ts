@@ -68,6 +68,8 @@ export interface SearchResult {
   score: number;
   content_length?: number;
   page_count?: number;
+  /** Where the hit is, such as "Page 2"; only with snippets. */
+  page?: string | null;
 }
 
 export interface SearchResponse {

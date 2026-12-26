@@ -148,4 +148,44 @@ describe("runRequest", () => {
     expect(hit).toMatchObject({ searchMode: true, searchQuery: "x" });
     expect(hit.sources?.[0]).toMatchObject({ file_name: "a.pdf", snippet: "x y" });
   });
+
+  it("adds the page of each hit once it is known, without its text", async () => {
+    const hit = { doc_id: "d1", file_name: "a.pdf", file_path: "/a.pdf", file_type: "pdf", score: 1 };
+    const response = (over: { snippet: string; page: string | null }) => ({ query: "x", count: 1, results: [{ ...hit, ...over }] });
+    let locate!: () => void;
+    vi.mocked(rlm.search).mockImplementation((_q, opts) =>
+      opts?.with_snippets
+        ? new Promise((resolve) => {
+            locate = () => resolve(response({ snippet: "**x** y", page: "Page 2" }));
+          })
+        : Promise.resolve(response({ snippet: "", page: null })),
+    );
+    const conv = await useChatStore.getState().startConversation([{ id: 1, role: "user", text: "x" }]);
+    await runRequest(conv, "x", false);
+    expect((await messages(conv.id))[1].sources?.[0].page).toBeNull();
+
+    locate();
+    await vi.waitFor(async () =>
+      expect((await messages(conv.id))[1].sources?.[0].page).toBe("Page 2"),
+    );
+    expect((await messages(conv.id))[1].sources?.[0].snippet).toBeUndefined();
+  });
+
+  it("keeps the hits when their pages cannot be found", async () => {
+    vi.mocked(rlm.search).mockImplementation((_q, opts) =>
+      opts?.with_snippets
+        ? Promise.reject(new Error("timeout"))
+        : Promise.resolve({
+            query: "x",
+            count: 1,
+            results: [
+              { doc_id: "d1", file_name: "a.pdf", file_path: "/a.pdf", file_type: "pdf", snippet: "", score: 1 },
+            ],
+          }),
+    );
+    const conv = await useChatStore.getState().startConversation([{ id: 1, role: "user", text: "x" }]);
+    await runRequest(conv, "x", false);
+    await vi.waitFor(() => expect(rlm.search).toHaveBeenLastCalledWith("x", expect.objectContaining({ with_snippets: true })));
+    expect((await messages(conv.id))[1].sources).toHaveLength(1);
+  });
 });
