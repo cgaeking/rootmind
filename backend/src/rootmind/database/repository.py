@@ -1,6 +1,7 @@
 """Database repository for document operations with FTS5 support."""
 
 import hashlib
+import json
 import logging
 import math
 import re
@@ -54,6 +55,9 @@ _HIT_OPEN, _HIT_CLOSE, _SNIPPET_ELLIPSIS = "\x02", "\x03", "\x1f"
 # page/slide/sheet marker between them, count as one place in the document.
 _CLUSTER_CHARS = 500
 
+# The parts of a name or address to look for: "Doe, Jane <jane@x.org>" -> doe, jane, jane@x.org.
+_ADDRESS_WORD = re.compile(r"[^\s,;<>\"']+")
+
 # Upper bound for ids per "IN (...)" statement, well below SQLite's variable limit.
 _DELETE_BATCH_SIZE = 500
 _META_BATCH_SIZE = 500
@@ -61,6 +65,10 @@ _META_BATCH_SIZE = 500
 # Candidates each search strategy ranks, independent of the requested limit
 # (the REST API's maximum), so the result order never depends on the limit.
 _RANK_CANDIDATES = 1000
+
+# Restricts a query to a set of documents of any size: one JSON array is one
+# bound value, so SQLite's variable limit does not apply.
+_IN_DOC_IDS = "{column} IN (SELECT value FROM json_each(:doc_ids))"
 
 # Unicode non-breaking hyphen; often used in typeset brand or product names.
 _NB_HYPHEN = "‑"
@@ -238,6 +246,20 @@ def _modified_within(
     if modified is None:
         return False
     return (after is None or modified >= after) and (before is None or modified < before)
+
+
+def _head_matches(head: str, sender: str | None, recipient: str | None) -> bool:
+    """Whether the header lines of an e-mail name this sender and this recipient."""
+    fields = dict(line.split(": ", 1) for line in head.splitlines() if ": " in line)
+    for wanted, value in (
+        (sender, fields.get("From", "")),
+        (recipient, f"{fields.get('To', '')} {fields.get('Cc', '')}"),
+    ):
+        if wanted and not all(
+            w in value.casefold() for w in _ADDRESS_WORD.findall(wanted.casefold())
+        ):
+            return False
+    return True
 
 
 class DocumentRepository:
@@ -670,6 +692,84 @@ class DocumentRepository:
             ).all()
         return {row.attachment: row.doc_id for row in rows}
 
+    def mail_relatives(self, doc_id: str) -> dict[str, Any]:
+        """The readable documents of the same e-mail as ``doc_id``.
+
+        Returns:
+            ``{"email": the e-mail an attachment came with or None,
+            "attachments": the attachments of an e-mail, in message order}``,
+            each document as ``{"doc_id", "file_name", "file_type"}``.
+        """
+        relatives: dict[str, Any] = {"email": None, "attachments": []}
+        link = self.mail_document(doc_id)
+        if link is None:
+            return relatives
+        query = (
+            select(Document.id, Document.file_name, Document.file_type)
+            .join(MailDocument, MailDocument.doc_id == Document.id)
+            .where(
+                MailDocument.connector_name == link.connector_name,
+                MailDocument.message_key == link.message_key,
+                Document.status == "indexed",
+            )
+            .order_by(MailDocument.attachment)
+        )
+        is_mail = link.attachment is None
+        query = query.where(
+            MailDocument.attachment.is_not(None) if is_mail else MailDocument.attachment.is_(None)
+        )
+        with self._get_session() as session:
+            found = [
+                {"doc_id": row.id, "file_name": row.file_name, "file_type": row.file_type}
+                for row in session.execute(query)
+            ]
+        if is_mail:
+            relatives["attachments"] = found
+        elif found:
+            relatives["email"] = found[0]
+        return relatives
+
+    def mail_matches(
+        self,
+        sender: str | None = None,
+        recipient: str | None = None,
+        connector_names: Collection[str] | None = None,
+    ) -> set[str]:
+        """The e-mails from ``sender`` and to ``recipient`` (To or Cc), with their attachments.
+
+        Every word of a filter must occur in the names or addresses, in any
+        order and letter case. They are read from the header lines that start
+        the stored text of an e-mail (``Mail.index_text``).
+        """
+        end = func.instr(Document.content_text, "\n\n")
+        query = (
+            select(
+                MailDocument.connector_name,
+                MailDocument.message_key,
+                func.substr(Document.content_text, 1, end).label("head"),
+            )
+            .join(Document, Document.id == MailDocument.doc_id)
+            .where(MailDocument.attachment.is_(None), Document.status == "indexed")
+        )
+        documents = select(
+            MailDocument.connector_name, MailDocument.message_key, MailDocument.doc_id
+        )
+        if connector_names is not None:
+            names = list(connector_names)
+            query = query.where(MailDocument.connector_name.in_(names))
+            documents = documents.where(MailDocument.connector_name.in_(names))
+        with self._get_session() as session:
+            messages = {
+                (row.connector_name, row.message_key)
+                for row in session.execute(query)
+                if _head_matches(row.head or "", sender, recipient)
+            }
+            return {
+                row.doc_id
+                for row in session.execute(documents)
+                if (row.connector_name, row.message_key) in messages
+            }
+
     def mail_settle(self, connector_name: str, label: Callable[[str], str]) -> int:
         """After a complete sync: follow moved messages and drop the ones that are gone.
 
@@ -829,6 +929,7 @@ class DocumentRepository:
         connector_names: Collection[str] | None = None,
         modified_after: datetime | None = None,
         modified_before: datetime | None = None,
+        doc_ids: Collection[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Full-text search using FTS5 with a multi-strategy approach.
 
@@ -850,7 +951,7 @@ class DocumentRepository:
 
         ``connector_names`` restricts results to documents of those connectors,
         ``modified_after`` / ``modified_before`` to documents modified at or
-        after / before those times.
+        after / before those times, ``doc_ids`` to these documents.
         """
         # Strip FTS5 syntax characters; every remaining term is quoted below,
         # so words like AND/OR/NEAR and hyphenated terms are matched literally.
@@ -893,6 +994,12 @@ class DocumentRepository:
             strategies.append(("filename", "file_name", _fts_quote(term) + "*", 0.5, 1))
 
         candidates = max(limit, _RANK_CANDIDATES)
+        params: dict[str, Any] = {"limit": candidates}
+        only = ""
+        if doc_ids is not None:
+            # In SQL, before the LIMIT: a rare sender's e-mails may all rank below it.
+            only = f"AND {_IN_DOC_IDS.format(column='doc_id')} "
+            params["doc_ids"] = json.dumps(sorted(doc_ids))
         # doc_id -> best weighted score, plus where the doc was found first:
         # (strategy index, FTS rowid). Strategies run in descending precision
         # order (phrase -> AND -> prefix -> OR -> filename), so the first one
@@ -905,11 +1012,11 @@ class DocumentRepository:
                 # Only fixed SQL fragments are interpolated; the user query is bound.
                 sql = text(
                     "SELECT doc_id, rowid, bm25(documents_fts) FROM documents_fts "  # noqa: S608
-                    f"WHERE {column} MATCH :query "
+                    f"WHERE {column} MATCH :query {only}"
                     "ORDER BY bm25(documents_fts), rowid LIMIT :limit"
                 )
                 try:
-                    rows = conn.execute(sql, {"query": match_query, "limit": candidates}).fetchall()
+                    rows = conn.execute(sql, {**params, "query": match_query}).fetchall()
                 except Exception as e:  # malformed MATCH expression: try the next strategy
                     logger.debug("FTS strategy %s failed for %r: %s", label, match_query, e)
                     continue
@@ -1149,6 +1256,7 @@ class DocumentRepository:
         connector_names: Collection[str] | None = None,
         modified_after: datetime | None = None,
         modified_before: datetime | None = None,
+        doc_ids: Collection[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Fuzzy search using trigram matching for typo tolerance.
 
@@ -1166,6 +1274,7 @@ class DocumentRepository:
             connector_names: Optional set of allowed connectors.
             modified_after: Optional: only documents modified at or after this time.
             modified_before: Optional: only documents modified before this time.
+            doc_ids: Optional: only these documents.
 
         Returns:
             List of matching documents with similarity scores.
@@ -1203,6 +1312,9 @@ class DocumentRepository:
         if modified_before is not None:
             conditions.append("d.modified_at < :modified_before")
             params["modified_before"] = _sql_time(modified_before)
+        if doc_ids is not None:
+            conditions.append(_IN_DOC_IDS.format(column="d.id"))
+            params["doc_ids"] = json.dumps(sorted(doc_ids))
         sql = text(
             "SELECT t.doc_id, COUNT(DISTINCT t.trigram) AS matched "  # noqa: S608
             "FROM document_trigrams t JOIN documents d ON d.id = t.doc_id "
@@ -1342,6 +1454,7 @@ class DocumentRepository:
         connector_names: Collection[str] | None = None,
         modified_after: datetime | None = None,
         modified_before: datetime | None = None,
+        doc_ids: Collection[str] | None = None,
     ) -> list[dict[str, Any]]:
         """List documents with metadata (no content), most recently modified first."""
         with self._get_session() as session:
@@ -1369,6 +1482,12 @@ class DocumentRepository:
                 query = query.where(Document.modified_at >= modified_after)
             if modified_before is not None:
                 query = query.where(Document.modified_at < modified_before)
+            if doc_ids is not None:
+                query = query.where(
+                    text(_IN_DOC_IDS.format(column="documents.id")).bindparams(
+                        doc_ids=json.dumps(sorted(doc_ids))
+                    )
+                )
 
             # Stable order (id as tiebreak) so limit/offset pages never overlap.
             query = query.order_by(Document.modified_at.desc(), Document.id)

@@ -579,3 +579,94 @@ def test_password_of_another_key_must_be_entered_again(server, account):
     secret.key_path(app_home()).unlink()
     result = manager.incremental_sync()["results"]["mail"]
     assert "Enter it again" in result["error"]
+
+
+def _mail_tools(manager: SyncManager):
+    ctx = tools.ToolContext(allowed_connectors=frozenset({"mail"}))
+
+    def call(name, **args):
+        result = tools.execute(name, args, manager.db, ctx)
+        assert not result.is_error, result.text
+        return result.text
+
+    return call
+
+
+def test_mcp_tools_link_an_email_and_its_attachments(server, account):
+    # Two e-mails with an attachment of the same name.
+    server.add("INBOX", mail("May", attachments={"bill.txt": b"May: 10", "photo.xyz": b"?"}))
+    server.add("INBOX", mail("June", attachments={"bill.txt": b"June: 20"}))
+    server.add("INBOX", mail("Plain"))
+    manager = account()
+    manager.incremental_sync()
+    call = _mail_tools(manager)
+    mails = {d["file_name"]: d["doc_id"] for d in manager.db.list_documents(file_type="eml")}
+
+    for subject, content in (("May", "May: 10"), ("June", "June: 20")):
+        for tool in ("read_document", "get_document_info"):
+            lines = call(tool, doc_id=mails[subject]).splitlines()
+            linked = [line for line in lines if line.startswith("Attachment: ")]
+            assert len(linked) == 1  # only what can be read
+            bill = linked[0].split("[ID: ")[1].rstrip("]")
+            assert content in call("read_document", doc_id=bill)
+            back = f"Attached to e-mail: {subject} (eml) [ID: {mails[subject]}]"
+            assert back in call(tool, doc_id=bill)
+    assert "Attachment" not in call("read_document", doc_id=mails["Plain"])
+
+
+def test_many_attachments_are_not_all_named(server, account, monkeypatch):
+    monkeypatch.setattr(tools, "MAX_ATTACHMENTS_SHOWN", 2)
+    server.add("INBOX", mail("Many", attachments={f"{n}.txt": b"text" for n in range(5)}))
+    manager = account()
+    manager.incremental_sync()
+    doc_id = manager.db.list_documents(file_type="eml")[0]["doc_id"]
+    text = _mail_tools(manager)("read_document", doc_id=doc_id)
+    assert text.count("\nAttachment: ") == 2 and "More attachments: 3" in text
+
+
+@pytest.fixture
+def three_senders(server, account):
+    """E-mails of three people; two only mention Jane in their text."""
+    jane = mail("Offer", "bill for the lantern", attachments={"offer.txt": b"lantern bill"})
+    server.add("INBOX", jane.replace(b"Bernd Beispiel <bernd@", b'"D\xc3\xb6e, Jane" <jane@'))
+    to_jane = mail("Reply", "the lantern bill, From: jane@example.org")
+    server.add("INBOX", to_jane.replace(b"\r\nTo: ", b"\r\nCc: Jane <jane@example.org>\r\nTo: "))
+    server.add("INBOX", mail("From: jane@example.org", "To: jane@example.org\n\nlantern bill"))
+    manager = account()
+    manager.incremental_sync()
+    return manager
+
+
+@pytest.mark.parametrize("tool", ["search_documents", "search_fuzzy", "list_documents"])
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        ({"sender": "jane@example.org"}, {"Offer", "offer.txt"}),
+        ({"sender": "Jane DÖE"}, {"Offer", "offer.txt"}),
+        ({"sender": "jane", "file_type": "txt"}, {"offer.txt"}),
+        ({"recipient": "jane"}, {"Reply"}),
+        ({"sender": "bernd", "recipient": "jane"}, {"Reply"}),
+        ({"sender": "@example.org"}, {"Offer", "offer.txt", "Reply", "From: jane@example.org"}),
+        ({"sender": "nobody"}, set()),
+    ],
+)
+def test_filters_by_sender_and_recipient(three_senders, tool, filters, expected):
+    args = filters if tool == "list_documents" else {"query": "lantern", **filters}
+    text = _mail_tools(three_senders)(tool, **args)
+    names = {d["file_name"]: d["doc_id"] for d in three_senders.db.list_documents()}
+    assert {name for name, doc_id in names.items() if doc_id in text} == expected
+    if not expected:
+        assert "sender=nobody" in text
+
+
+def test_a_rare_sender_is_found_below_many_better_hits(three_senders, monkeypatch):
+    monkeypatch.setattr("rootmind.database.repository._RANK_CANDIDATES", 1)
+    text = _mail_tools(three_senders)(
+        "search_documents", query="lantern", recipient="jane", limit=1
+    )
+    assert "Document: Reply" in text
+
+
+def test_the_mail_filter_stays_within_the_allowed_folders(three_senders):
+    assert three_senders.db.mail_matches("jane", connector_names={"mail"})
+    assert three_senders.db.mail_matches("jane", connector_names={"docs"}) == set()
