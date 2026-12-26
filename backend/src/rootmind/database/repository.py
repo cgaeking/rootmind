@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import bindparam, create_engine, delete, event, func, select, text, update
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
 
 from .models import (
@@ -63,6 +64,9 @@ _RANK_CANDIDATES = 1000
 
 # Unicode non-breaking hyphen; often used in typeset brand or product names.
 _NB_HYPHEN = "‑"
+
+# How long a write waits for another writer before it fails ("database is locked").
+BUSY_TIMEOUT_SECONDS = 60
 
 # Fuzzy search: trigrams come from the first characters and distinct words of
 # each document, so the trigram table stays small.
@@ -252,7 +256,9 @@ class DocumentRepository:
         self.engine = create_engine(
             f"sqlite:///{db_path}",
             # Connections are shared between the event loop and worker threads.
-            connect_args={"check_same_thread": False},
+            # A sync and text recognition write at the same time; each waits for
+            # the other's transaction, which takes seconds in a large index.
+            connect_args={"check_same_thread": False, "timeout": BUSY_TIMEOUT_SECONDS},
         )
 
         # WAL mode for concurrent readers while one writer indexes.
@@ -406,9 +412,7 @@ class DocumentRepository:
         with self.engine.connect() as conn:
             if not is_new:
                 # Delete old entry
-                conn.execute(
-                    text("DELETE FROM documents_fts WHERE doc_id = :doc_id"), {"doc_id": doc_id}
-                )
+                self._delete_fts(conn, [doc_id])
 
             # Insert new entry
             conn.execute(
@@ -422,6 +426,26 @@ class DocumentRepository:
 
         # Update trigram index
         self._update_trigram_index(doc_id, file_name, content, is_new)
+
+    @staticmethod
+    def _delete_fts(conn: Connection, doc_ids: Collection[str]) -> None:
+        """Delete documents from the full-text index.
+
+        FTS5 has no index on ``doc_id``: finding the rows reads the whole
+        table. That happens before the delete, so it does not lock the
+        database for other writers.
+        """
+        rows = conn.execute(
+            text("SELECT rowid FROM documents_fts WHERE doc_id IN :doc_ids").bindparams(
+                bindparam("doc_ids", expanding=True)
+            ),
+            {"doc_ids": list(doc_ids)},
+        ).all()
+        if rows:
+            conn.execute(
+                text("DELETE FROM documents_fts WHERE rowid = :rowid"),
+                [{"rowid": row.rowid} for row in rows],
+            )
 
     def _update_trigram_index(self, doc_id: str, file_name: str, content: str, is_new: bool):
         """Update the trigram index for fuzzy search."""
@@ -499,12 +523,7 @@ class DocumentRepository:
             session.commit()
 
         with self.engine.connect() as conn:
-            conn.execute(
-                text("DELETE FROM documents_fts WHERE doc_id IN :doc_ids").bindparams(
-                    bindparam("doc_ids", expanding=True)
-                ),
-                {"doc_ids": existing},
-            )
+            self._delete_fts(conn, existing)
             conn.execute(
                 text("DELETE FROM document_trigrams WHERE doc_id IN :doc_ids").bindparams(
                     bindparam("doc_ids", expanding=True)
