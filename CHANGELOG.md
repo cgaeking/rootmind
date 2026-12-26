@@ -4,6 +4,10 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+### Added
+
+- Desktop › Chat: the preview of an e-mail has **Open in mail program**, which opens a copy of the e-mail in the default program for `.eml` files, for example Outlook or Thunderbird. It is only shown when such a program is set ([#149](https://github.com/cgaeking/rootmind/issues/149)).
+
 ## [2.12.0] - 2026-12-26
 
 ### Added

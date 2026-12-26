@@ -65,6 +65,22 @@ export async function openAttachment(
   });
 }
 
+/** Whether the system has a program for e-mail files (.eml). */
+export async function hasMailProgram(): Promise<boolean> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<boolean>("has_mail_program");
+}
+
+/** Fetch the e-mail of a hit and open it, as a copy, in the default mail program. */
+export async function openInMailProgram(docId: string, subject: string): Promise<void> {
+  const res = await apiResponse(`/documents/${encodeURIComponent(docId)}/mail/message`, undefined, {
+    timeoutMs: MAIL_TIMEOUT_MS,
+  });
+  const data = new Uint8Array(await res.arrayBuffer());
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("open_mail_message", data, { headers: { "x-name": encodeURIComponent(subject) } });
+}
+
 /** What to tell the user when a request to the mail server failed. */
 export function mailError(e: unknown): string {
   if (!(e instanceof ApiError)) return String(e);

@@ -474,6 +474,12 @@ def test_open_a_hit(server, api):
     assert api.get(f"/documents/{doc_id}/mail/attachment").content == file.content
     assert file.headers["content-type"] == "application/octet-stream"
     assert api.get(f"/documents/{doc_id}/mail/attachments/2").status_code == 404
+    # The whole e-mail, for the user's own mail program (#149).
+    whole = api.get(f"/documents/{doc_id}/mail/message")
+    assert whole.headers["content-type"] == "application/octet-stream"
+    received = message.parse(whole.content)
+    assert (received.subject, received.text) == ("Lease", "See the file")
+    assert [a.name for a in received.attachments] == ["löse.txt", "x.zip"]
 
     del server.folders["INBOX"].messages[uid]
     assert api.get(f"/documents/{doc_id}/mail").status_code == 404
@@ -482,6 +488,13 @@ def test_open_a_hit(server, api):
     # A file is not an e-mail.
     file_id = api.get("/search", params={"q": "lantern"}).json()["results"][0]["doc_id"]
     assert api.get(f"/documents/{file_id}/mail").status_code == 404
+
+
+def test_an_email_never_opens_as_a_draft_to_send():
+    raw = (
+        b"X-Unsent: 1\r\nSubject: Hi\r\nx-unsent:\r\n 1\r\nTo: a@example.org\r\n\r\nX-Unsent: 1\r\n"
+    )
+    assert message.as_received(raw) == (b"Subject: Hi\r\nTo: a@example.org\r\n\r\nX-Unsent: 1\r\n")
 
 
 def test_mcp_tools_find_and_read_mail(server, account):

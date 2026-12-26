@@ -12,6 +12,8 @@ vi.mock("../api/mail", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/mail")>()),
   getMail: vi.fn(),
   openAttachment: vi.fn(async () => {}),
+  hasMailProgram: vi.fn(async () => false),
+  openInMailProgram: vi.fn(async () => {}),
 }));
 vi.mock("../api/pdfPage", () => ({ openPdfPage: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn(async () => {}) }));
@@ -217,6 +219,14 @@ describe("ChatScreen", () => {
       expect(screen.queryByRole("button", { name: /tool\.exe/ })).toBeNull();
       await click(/offer\.pdf/);
       expect(mail.openAttachment).toHaveBeenLastCalledWith("m1", "offer.pdf", 0);
+      // Without a program for .eml files there is no button for it.
+      expect(screen.queryByText("Open in mail program")).toBeNull();
+      await click("Close");
+
+      vi.mocked(mail.hasMailProgram).mockResolvedValue(true);
+      await click("Offer");
+      await click("Open in mail program");
+      expect(mail.openInMailProgram).toHaveBeenLastCalledWith("m1", "Offer");
       expect(openPath).not.toHaveBeenCalled();
     });
   });

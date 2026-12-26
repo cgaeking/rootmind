@@ -384,6 +384,7 @@ export const labels = {
     noConnection: "The mail server cannot be reached. Check its name and the internet connection.",
     gone: "The e-mail is no longer in the mailbox.",
     show: "Show e-mail",
+    openInProgram: "Open in mail program",
     from: "From",
     to: "To",
     cc: "Cc",
