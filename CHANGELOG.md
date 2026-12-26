@@ -4,6 +4,8 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-26
+
 ### Added
 
 - MCP and chat: `search_documents`, `search_fuzzy` and `list_documents` filter e-mails and their attachments by `sender` and `recipient` (To or Cc), by any part of the name or address.
