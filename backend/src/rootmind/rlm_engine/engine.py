@@ -137,7 +137,9 @@ How to work:
    instead of paging through unrelated parts.
 
 Rules:
-- Always name the document (file name) each piece of information comes from.
+- Always name the document each piece of information comes from: a file by its file name, an
+  e-mail by its subject and date.
+- IDs are for tool calls only. Never write one in the answer; the user does not know them.
 - When a result has a "Location" (e.g. "Page 3", "Slide 12", "Sheet: Costs") or the text you read
   contains a marker such as "[Page N]", cite that location too, not just the file name.
 - Quote relevant passages where useful.
@@ -155,6 +157,22 @@ ITERATION_LIMIT_PROMPT = (
     "already visible in them, give it now and name the source. If you really did not find it, "
     "say so honestly instead of speculating."
 )
+
+
+# A document id in an answer, whole or shortened ("3f2a9c1e…"), with the label,
+# brackets and separators around it.
+_ID_IN_ANSWER = re.compile(
+    r"""(?P<before>(?:[ \t]*[,;\u2013\u2014-])?[ \t]*)
+    (?P<open>[(\[]?)
+    (?P<label>(?:(?:Datei|Dokumenten|Dokument|Document|File|Doc)?[ _-]?(?:ID)?[ ]?:?[ ]?(?<=[ :]))?)
+    (?<![\w/])`?(?P<id>[0-9a-f]{8,32})(?![0-9a-z])(?:(?:\u2026|\.{3})(?:[0-9a-f]{2,8}\b)?)?`?
+    (?P<close>[)\]]?)(?P<after>[ ]*[,;]?[ ]*)""",
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
+def _nfc_lower(text: str | None) -> str:
+    return unicodedata.normalize("NFC", text or "").lower()
 
 
 class LLMTimeoutError(Exception):
@@ -1152,8 +1170,11 @@ class KnowledgeBaseEngine:
             else:
                 raise ValueError(f"Unsupported LLM provider: {provider}")
 
-            # Source lookups are SQLite queries; keep them off the event loop too.
-            sources = await asyncio.to_thread(self._extract_sources, ctx, answer)
+            # Name and source lookups are SQLite queries; keep them off the event loop too.
+            # Both forms tell which hits the answer cites: an id, and the name in its place.
+            written = answer
+            answer = await asyncio.to_thread(self._name_ids, ctx, written)
+            sources = await asyncio.to_thread(self._extract_sources, ctx, f"{written}\n{answer}")
         except asyncio.CancelledError:
             # The client stopped the question (for example the Stop button,
             # which closes POST /query/stream): no further calls are made.
@@ -1547,6 +1568,42 @@ class KnowledgeBaseEngine:
         title = " ".join(title.strip().strip('"').strip().split())
         return title[:80]
 
+    def _name_ids(self, ctx: ToolContext, answer: str) -> str:
+        """Replace document ids in the answer, which mean nothing to the user, with names.
+
+        The system prompt forbids ids, but models do not always follow it. Only
+        ids the tools returned for this question are touched, also when the model
+        shortened them. Where the line names the document anyway, the id goes.
+        """
+        ids = {ref["doc_id"] for ref in ctx.referenced} | {d for d, _, _ in ctx.read_windows}
+
+        def replace(match: re.Match[str]) -> str:
+            found = [i for i in ids if i.lower().startswith(match["id"].lower())]
+            info = self.db.get_document_info(found[0]) if len(found) == 1 else None
+            if info is None:
+                return match[0]
+            before, opening, label, closing, after = match.group(
+                "before", "open", "label", "close", "after"
+            )
+            line_start = match.string.rfind("\n", 0, match.start("open")) + 1
+            line = match.string[line_start:].split("\n", 1)[0]
+            name = info["file_name"]
+            if re.search(rf"(?<!\w){re.escape(_nfc_lower(name))}(?!\w)", _nfc_lower(line)):
+                if opening and closing:
+                    return after
+                if opening:  # "(ID: 3f2a…, page 3)"
+                    return before + opening + after.lstrip(" ,;")
+                # A list marker or table cell in front of the id stays.
+                at_start = not match.string[line_start : match.start()].strip()
+                return before + after.lstrip() if at_start else closing + after
+            if mail_kind(self.config.connectors, info) == "message" and info["modified_at"]:
+                name = f"{name}, {info['modified_at'][:10]}"
+            # "File: 3f2a…" keeps its label, "document ID 3f2a…" does not.
+            kept = "" if re.search(r"\bids?\b|_id\b", label, re.IGNORECASE) else label
+            return before + opening + kept + name + closing + after
+
+        return _ID_IN_ANSWER.sub(replace, answer)
+
     def _extract_sources(self, ctx: ToolContext, answer: str = "") -> list[dict[str, Any]]:
         """Collect the document references for an answer.
 
@@ -1615,10 +1672,10 @@ class KnowledgeBaseEngine:
         # id (models sometimes cite the id from the search result instead).
         # Names are compared in the same Unicode form ("Gäking" may come as
         # a + combining umlaut from the file system).
-        ans = unicodedata.normalize("NFC", answer or "").lower()
+        ans = _nfc_lower(answer)
 
         def named(meta: dict[str, Any]) -> bool:
-            name = unicodedata.normalize("NFC", meta["file_name"] or "").lower()
+            name = _nfc_lower(meta["file_name"])
             return bool(name and name in ans) or meta["doc_id"].lower() in ans
 
         mentioned = [c for c in candidates if named(c[0])]
