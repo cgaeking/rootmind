@@ -469,3 +469,25 @@ def test_prune_connectors(filled):
     assert "other.txt" not in _names(filled.search_fulltext("lantern"))
     assert filled.prune_connectors({"docs"}) == 0
     assert filled.prune_connectors(set()) == 6
+
+
+def test_a_write_waits_for_another_writer(tmp_path):
+    """Text recognition and a sync write at the same time; SQLite gives up after 5 s by default."""
+    repo = repository_module.DocumentRepository(tmp_path / "wait.db")
+    with repo.engine.connect() as conn:
+        assert conn.execute(text("PRAGMA busy_timeout")).scalar() == 60_000
+
+
+def test_the_full_text_scan_does_not_lock_the_database(tmp_path):
+    """Finding a document's rows reads the whole table, so it must not be part of the delete."""
+    repo = repository_module.DocumentRepository(tmp_path / "scan.db")
+    statements = []
+    event.listen(repo.engine, "before_cursor_execute", lambda *args: statements.append(args[2]))
+    for content in ("first text", "second text"):
+        repo.upsert_document("c", "a.txt", "a.txt", "txt", content_text=content)
+    assert repo.search_fulltext("first") == []
+    assert len(repo.search_fulltext("second")) == 1
+    repo.delete_documents([repo.generate_doc_id("c", "a.txt")])
+    assert repo.search_fulltext("second") == []
+    deletes = [s for s in statements if s.startswith("DELETE FROM documents_fts")]
+    assert deletes == ["DELETE FROM documents_fts WHERE rowid = ?"] * 2

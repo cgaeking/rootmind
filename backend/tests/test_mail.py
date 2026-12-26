@@ -214,6 +214,36 @@ def test_an_interrupted_first_run_continues(server, account):
     assert len(server.downloads) == 2
 
 
+def test_a_database_error_shows_its_cause_and_what_is_indexed(server, account, monkeypatch):
+    from sqlalchemy import text
+
+    for n in range(3):
+        server.add("INBOX", mail(f"Mail {n}", f"text {n}"))
+    manager = account()
+    link, calls = manager.db.mail_set_document, []
+
+    def fail_on_the_third(document):
+        calls.append(document)
+        if len(calls) == 3:
+            with manager.db.engine.connect() as conn:
+                conn.execute(text("INSERT INTO no_such_table VALUES ('secret')"))
+        link(document)
+
+    monkeypatch.setattr(manager.db, "mail_set_document", fail_on_the_third)
+    manager.incremental_sync()
+    [status] = manager.get_status()["connectors"].values()
+    assert status["error_message"] == "no such table: no_such_table"
+    assert (status["documents_indexed"], status["documents_total"]) == (3, 3)
+    assert status["last_sync_at"] is None
+
+    # The next run goes on where this one stopped.
+    monkeypatch.setattr(manager.db, "mail_set_document", link)
+    result = manager.incremental_sync()["results"]
+    [status] = manager.get_status()["connectors"].values()
+    assert (status["error_message"], status["documents_indexed"]) == (None, 3)
+    assert [counts["indexed"] for counts in result.values()] == [1]
+
+
 def test_full_sync_reads_everything_again(server, account):
     server.add("INBOX", mail("Again", "text"))
     manager = account()

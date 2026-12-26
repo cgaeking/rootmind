@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import PurePath
 from typing import Any
 
+from sqlalchemy.exc import DBAPIError
+
 from .. import ocr
 from ..config import AppConfig
 from ..connectors.base import BaseConnector
@@ -368,7 +370,19 @@ class Indexer:
             raise
         except Exception as e:
             logger.error(f"Error indexing connector {connector_name}: {e}")
-            self.db.update_sync_status(connector_name, is_syncing=False, error_message=str(e))
+            # Of a database error only its cause ("database or disk is full"), not the SQL.
+            problem = str(e.orig) if isinstance(e, DBAPIError) else str(e)
+            # What an interrupted run got done; without a listing the old numbers stay.
+            total = self._current_progress["total"]
+            self.db.update_sync_status(
+                connector_name,
+                documents_total=total or None,
+                documents_indexed=self.db.count_documents(connector_name, status="indexed")
+                if total
+                else None,
+                is_syncing=False,
+                error_message=problem,
+            )
             raise
 
         # The folder totals describe the index, not only this run: an
