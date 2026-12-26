@@ -16,6 +16,7 @@ from ..access import UNRESTRICTED, FolderAccess, FolderNotAllowed
 from ..config import (
     DEFAULT_MCP_TOKEN_NAME,
     DEFAULT_MODEL,
+    MAIL_TYPE,
     MCP_TOKEN_NAME,
     OLLAMA_DEFAULT_BASE_URL,
     LlmProvider,
@@ -48,6 +49,7 @@ from ..rlm_engine.engine import (
     LLMTimeoutError,
     provider_error,
 )
+from .mail import add_mail_routes
 
 logger = logging.getLogger(__name__)
 
@@ -564,6 +566,8 @@ def create_router(app_state: Any) -> APIRouter:
             raise HTTPException(status_code=400, detail=f"Could not resolve path: {e}") from e
         return {"doc_id": doc_id, "abs_path": str(abs_path)}
 
+    add_mail_routes(router, app_state, configured_meta)
+
     @router.get("/statistics", tags=["Documents"])
     def get_statistics():
         """Get database statistics."""
@@ -807,6 +811,7 @@ def create_router(app_state: Any) -> APIRouter:
                     ocr=c.ocr,
                 )
                 for c in cfg.connectors
+                if c.type != MAIL_TYPE  # e-mail accounts: GET /mail/accounts
             ],
             indexer=IndexerBody(
                 sync_schedule=cfg.indexer.sync_schedule,

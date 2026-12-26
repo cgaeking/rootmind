@@ -10,6 +10,7 @@ modes are the whole access control (no access lists, no second account)::
         rest_token.txt             0600  REST bearer token
         api_token.txt              0600  MCP bearer token
         ngrok_authtoken.txt        0600  remote access
+        mail_key.txt               0600  encrypts the e-mail passwords in config.yaml
         remote_access.json         the tunnel's status (no secret)
         db/index.db                the index
       logs/                        0700  backend/, mcp-http/, install.log
@@ -52,7 +53,12 @@ from pathlib import Path
 from . import LINUX_DATA_DIR_NAME, LINUX_EXE_NAME, RUNTIME_DIR_NAME
 
 DATA_SUBFOLDERS = ("data", "data/db", "logs", "logs/backend", "logs/mcp-http", "tmp")
-SECRET_FILES = ("data/rest_token.txt", "data/api_token.txt", "data/ngrok_authtoken.txt")
+SECRET_FILES = (
+    "data/rest_token.txt",
+    "data/api_token.txt",
+    "data/ngrok_authtoken.txt",
+    "data/mail_key.txt",
+)
 DISCOVERY_FILE = "service.json"
 
 DIR_MODE = 0o700

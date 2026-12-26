@@ -13,6 +13,9 @@ import yaml
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# The connector type of an e-mail account (rootmind.mail).
+MAIL_TYPE = "imap"
+
 LlmProvider = Literal["anthropic", "openai", "xai", "ollama"]
 
 # Where a local Ollama server listens by default.
@@ -129,8 +132,19 @@ class DatabaseConfig(BaseModel):
     path: str = "./data/index.db"
 
 
+class MailAccountConfig(BaseModel):
+    """An e-mail account (IMAP), in a connector of type ``imap``."""
+
+    host: str
+    #: 993: TLS from the start; 143: STARTTLS. Never unencrypted.
+    port: int = Field(default=993, ge=1, le=65535)
+    username: str
+    #: Encrypted (rootmind.mail.secret), never the password itself.
+    password: str = Field(repr=False)
+
+
 class ConnectorConfig(BaseModel):
-    """Individual connector configuration."""
+    """Individual connector configuration: a folder (``local``) or an e-mail account (``imap``)."""
 
     name: str
     type: str
@@ -145,6 +159,8 @@ class ConnectorConfig(BaseModel):
     # Recognize text in scanned PDF pages and images (Tesseract), in the
     # background. Off by default: photo folders would cost a lot of CPU.
     ocr: bool = False
+    # The e-mail account of a connector of type "imap".
+    mail: MailAccountConfig | None = None
 
 
 class IndexerConfig(BaseModel):
@@ -489,8 +505,15 @@ def save_config(data: dict, config_path: str | Path | None = None) -> AppConfig:
             for c in raw.get("connectors") or []
             if isinstance(c, dict)
         }
+        # Only folders are edited here; e-mail accounts stay as they are
+        # (see save_mail_accounts).
+        mail = _mail_entries(raw)
         new_conns = []
         for c in data["connectors"]:
+            if c.get("type") == MAIL_TYPE:
+                continue
+            if c["name"] in {m["name"] for m in mail}:
+                raise ValueError(f"The name {c['name']} belongs to an e-mail account")
             entry = {"name": c["name"], "type": c.get("type", "local"), "path": c.get("path")}
             if c.get("include") is not None:
                 entry["include"] = c["include"]
@@ -507,6 +530,7 @@ def save_config(data: dict, config_path: str | Path | None = None) -> AppConfig:
             if ocr:
                 entry["ocr"] = True
             new_conns.append(entry)
+        new_conns += mail
         removed = {n for n in stored_rescan if isinstance(n, str)} - {c["name"] for c in new_conns}
         raw["connectors"] = new_conns
         _drop_folders_from_token_scopes(raw, removed)
@@ -538,6 +562,45 @@ def save_config(data: dict, config_path: str | Path | None = None) -> AppConfig:
         _write_private_atomic(backup, path.read_text(encoding="utf-8"))
     _write_private_atomic(path, text)
 
+    return config
+
+
+def _mail_entries(raw: dict) -> list[dict]:
+    return [
+        c for c in raw.get("connectors") or [] if isinstance(c, dict) and c.get("type") == MAIL_TYPE
+    ]
+
+
+def save_mail_accounts(
+    accounts: list[ConnectorConfig], config_path: str | Path | None = None
+) -> AppConfig:
+    """Replace the e-mail accounts in the YAML file; folders and all other settings stay.
+
+    Unlike :func:`save_config`, the previous file is not kept as ``.bak``:
+    the password of a removed account must not stay behind.
+    """
+    path = _resolve_config_path(config_path, Settings())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            raw = yaml.safe_load(f) or {}
+    else:
+        raw = AppConfig().model_dump(mode="json")
+    entries = [a.model_dump(mode="json", exclude_defaults=True) for a in accounts]
+    removed = {m["name"] for m in _mail_entries(raw)} - {e["name"] for e in entries}
+    folders = [
+        c
+        for c in raw.get("connectors") or []
+        if not (isinstance(c, dict) and c.get("type") == MAIL_TYPE)
+    ]
+    raw["connectors"] = folders + entries
+    _drop_folders_from_token_scopes(raw, removed)
+    config = AppConfig.model_validate(raw)
+    text = yaml.safe_dump(raw, allow_unicode=True, sort_keys=False, default_flow_style=False)
+    _write_private_atomic(path, text)
+    backup = path.with_suffix(path.suffix + ".bak")
+    if removed and backup.exists():
+        _write_private_atomic(backup, text)
     return config
 
 

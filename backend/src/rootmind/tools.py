@@ -47,7 +47,7 @@ HINT_LOOKBEHIND, HINT_LOOKAHEAD = 3_000, 1_000
 
 _FILE_TYPE_DESCRIPTION = (
     "Optional: only this file type, as the lowercase extension without a dot "
-    "(pdf, docx, xlsx, pptx, md, txt, csv, ...)."
+    "(pdf, docx, xlsx, pptx, md, txt, csv, ...); eml for e-mails."
 )
 # One sentence every tool states: what it may see, and how current that is.
 _SCOPE = (
@@ -65,6 +65,9 @@ def _folder_label(connector: Any) -> str:
     """The short name of a configured folder: the last part of its path, else its name."""
     path = str(getattr(connector, "path", "") or "").replace("\\", "/").rstrip("/")
     label = path.rsplit("/", 1)[-1] if path else ""
+    mail = getattr(connector, "mail", None)
+    if mail is not None:
+        label = mail.username  # an e-mail account is named by its address
     label = _CONTROL_CHARS.sub(" ", label or str(getattr(connector, "name", "") or ""))
     return label.strip()[:_LABEL_MAX_CHARS]
 
@@ -108,7 +111,9 @@ def server_instructions(labels: list[str] | None = None) -> str:
         "documents or files on this computer or PC, or about invoices, contracts, letters, "
         "offers, reports or similar documents without naming another source, search "
         "RootMind first with search_documents, then read the relevant hits with "
-        "read_document. Cite the document name and the page, slide or sheet."
+        "read_document. Cite the document name and the page, slide or sheet. "
+        "A folder named like an e-mail address holds the e-mails and attachments of that "
+        "account: search there when the user asks about their e-mails."
     )
 
 
@@ -143,7 +148,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "search_documents",
         "description": (
-            "Full-text search over the user's own files on this computer. Finds exact words "
+            "Full-text search over the user's own files on this computer, and over their "
+            "e-mails and attachments when e-mail accounts are indexed (each account is a "
+            "folder, each attachment a document of its own). Finds exact words "
             "and word prefixes in file names and content, ranked by relevance. USE THIS FIRST "
             "for any question about the user's documents: it is fast. " + _SCOPE + "Pass the "
             "words to find as `query`; narrow with `file_type`, `folder` or "

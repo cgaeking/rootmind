@@ -23,6 +23,8 @@ classifiers = [
 dependencies = [
     "anthropic>=1.13.0",
     "apscheduler>=3.11.3,<4",
+    # The e-mail passwords in config.yaml; already locked through mcp.
+    "cryptography>=50.0.2",
     "fastapi>=0.143.0",
     "mcp>=2.3.0",
     "ngrok>=1.7.0",

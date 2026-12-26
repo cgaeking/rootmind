@@ -13,6 +13,7 @@ from .. import ocr
 from ..config import AppConfig
 from ..connectors.base import BaseConnector
 from ..database.repository import DocumentRepository
+from ..mail.connector import MailConnector
 from .parser import DocumentParser
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,9 @@ class Indexer:
         self.db = db
         self.connectors = connectors
         self.config = config
+        for connector in connectors.values():
+            if isinstance(connector, MailConnector):
+                connector.db = db
         # Set from another thread to stop a running sync before its next file.
         self.cancel_event = threading.Event()
         # Called when a file gets OCR work (wakes the OCR worker).
@@ -98,6 +102,17 @@ class Indexer:
     def progress(self) -> dict[str, Any]:
         """Get current indexing progress."""
         return self._current_progress.copy()
+
+    def set_total(self, total: int) -> None:
+        self._current_progress["total"] = total
+
+    def show_current(self, name: str) -> None:
+        self._current_progress["current_file"] = name
+
+    def add_progress(self, what: str, number: int = 1) -> None:
+        """Count ``number`` files as ``indexed``, ``skipped`` or ``errors``."""
+        self._current_progress[what] += number
+        self._current_progress["processed"] += number
 
     def index_file(
         self,
@@ -328,9 +343,15 @@ class Indexer:
 
         try:
             logger.info(f"Scanning files in connector: {connector_name}")
-            files = list(connector.list_files_recursive())
-            counts["total"] = self._current_progress["total"] = len(files)
-            logger.info(f"Found {len(files)} files in connector: {connector_name}")
+            files = []
+            if isinstance(connector, MailConnector):
+                from ..mail.sync import AccountSync
+
+                counts = AccountSync(self, connector, force=force).run()
+            else:
+                files = list(connector.list_files_recursive())
+                counts["total"] = self._current_progress["total"] = len(files)
+            logger.info(f"Found {counts['total']} files in connector: {connector_name}")
 
             for file_info in files:
                 if self.cancel_event.is_set():
@@ -338,8 +359,7 @@ class Indexer:
                 outcome = self.index_file(connector, file_info.path, force=force)
                 key = count_key[outcome]
                 counts[key] += 1
-                self._current_progress[key] += 1
-                self._current_progress["processed"] += 1
+                self.add_progress(key)
                 if progress_callback:
                     progress_callback(self._current_progress)
 
@@ -412,6 +432,10 @@ class Indexer:
         connector = self.connectors.get(connector_name)
         if not connector:
             raise ValueError(f"Unknown connector: {connector_name}")
+        if isinstance(connector, MailConnector):
+            from ..mail.client import folder_label
+
+            return self.db.mail_settle(connector_name, folder_label)
         if not connector.is_available():
             raise FileNotFoundError(f"Folder of connector {connector_name} is not reachable")
 

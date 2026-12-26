@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -1774,6 +1774,7 @@ source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
     { name = "apscheduler" },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "mcp" },
     { name = "ngrok" },
@@ -1813,6 +1814,7 @@ dev = [
 requires-dist = [
     { name = "anthropic", specifier = ">=1.13.0" },
     { name = "apscheduler", specifier = ">=3.11.3,<4" },
+    { name = "cryptography", specifier = ">=50.0.2" },
     { name = "fastapi", specifier = ">=0.143.0" },
     { name = "langfuse", marker = "extra == 'tracing'", specifier = ">=5.0.4" },
     { name = "mcp", specifier = ">=2.3.0" },

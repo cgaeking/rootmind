@@ -35,6 +35,7 @@ to some folders. Its different trust model is described in
 | Action | What is sent | Where |
 |---|---|---|
 | Indexing, search, listing, reading | Nothing | Local only; no LLM is involved |
+| Indexing an e-mail account, opening an e-mail hit | The user name and password, and requests to list folders and read messages | The account's IMAP server, over TLS (certificate checked) |
 | Asking a question (`POST /query`) | The question; for follow-ups, the last few chat turns (for the condense step); every tool result the model requests, which includes search snippets and document text of up to 50,000 characters per read | The LLM provider you configured (Anthropic, OpenAI or xAI), or the Ollama server at your base URL (nothing leaves the computer when it runs on the same one; a LAN address receives it over plain `http://`) |
 | Chat titles (`POST /chat/title`) | Up to 500 characters each of the first question and its answer | The configured provider |
 | Model list (`POST /llm/models`) | The API key, to list models (none for Ollama) | The configured provider, or the Ollama server |
@@ -75,7 +76,8 @@ The backend keeps its files in its home folder (`RLM_HOME`):
 | Data | Location | Notes |
 |---|---|---|
 | API keys saved through the desktop app | `config.yaml` and its backup `config.yaml.bak` in the home folder | **Plain text.** Written atomically and owner-only (0600) on Linux and macOS; on Windows the folder's permissions apply. In the service's folder the installing account, SYSTEM, administrators and, while MCP over HTTP is on, the MCP service account can read them (see [Background service](#background-service)). From the command line, prefer environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`); the service sees only machine-wide variables, which every process on the computer can read |
-| Index | Service: `data\db\index.db`; command line: `data\index.db`; plus `-wal`/`-shm` | Contains the **full extracted text** of every indexed file. In the service's folder the installing account can read it |
+| E-mail passwords | `config.yaml`, encrypted (Fernet: AES-128-CBC with HMAC-SHA256); the random key is in `data\mail_key.txt` | Never returned by the API or through MCP, never logged. The encryption protects a copy of `config.yaml` that ends up elsewhere, and the MCP service account cannot read the key file. It does not protect against someone who can read both files, such as a program running as the installing account |
+| Index | Service: `data\db\index.db`; command line: `data\index.db`; plus `-wal`/`-shm` | Contains the **full extracted text** of every indexed file, e-mail and attachment. In the service's folder the installing account can read it |
 | REST token | `data\rest_token.txt` (service, and `--require-token`), or `RLM_API_TOKEN` | See [REST API](#rest-api) |
 | MCP HTTP token | `data\api_token.txt`, unless `MCP_API_TOKEN` is set | In the service's folder readable by the installing account, SYSTEM, administrators and the MCP service account (see [MCP over HTTP](#mcp-over-http-bearer-token)). Created with mode 0600 on Linux and macOS; elsewhere on Windows it inherits the folder's permissions |
 | ngrok authtoken (remote access) | `data\ngrok_authtoken.txt` | Only in the service's folder: readable by SYSTEM, Administrators and the MCP service account, **not** by the installing account's standard token. Never in `config.yaml`, never returned by the API, never logged (see [Remote access](#remote-access-ngrok)). Kept by an uninstall without **Delete the application data** |
@@ -289,6 +291,7 @@ RootMind\              owner BA, protected: SY full, BA full, U read, M read (th
     api_token.txt      inherited + M read
     ngrok_authtoken.txt  protected: SY full, BA full, M read (U: nothing)
     remote_access.json inherited + M read and write (no delete, no permission change)
+    mail_key.txt       inherited (M: nothing)
     db\                inherited + M modify (index.db, -wal, -shm)
   logs\                inherited
     backend\           service log
@@ -684,6 +687,34 @@ enters that client's context. An injected instruction could try to make the
 client use those other tools. RootMind cannot prevent that; rely on the
 client's permission prompts and do not auto-approve tool calls after reading
 untrusted documents.
+
+### E-mail accounts
+
+RootMind reads e-mail accounts over IMAP and never changes a mailbox: folders
+are opened with `EXAMINE`, messages are read with `BODY.PEEK` (they stay
+unread), and there is no code that sends, moves or deletes. The connection is
+always encrypted (TLS, or STARTTLS on port 143) and the server's certificate
+must be valid.
+
+- **Anyone can send you an e-mail.** Indexing an account means that text and
+  files from strangers are read without you opening them. For the text, see
+  [Prompt injection](#prompt-injection-from-indexed-documents). Attachments go
+  through the same parsers as files, which **run as SYSTEM** in the Windows
+  service: a malicious attachment that exploits a parser bug would run code as
+  SYSTEM. This is a larger risk than indexing your own folders, because you do
+  not choose the files. Attachments above `indexer.max_file_size_mb` and
+  Office files that unpack to more than 500 MB are not parsed.
+- **Every folder is indexed**, also spam and trash.
+- E-mails are shown as plain text. HTML is reduced to its text, and no remote
+  content is loaded.
+- Attachments are sent to the app as `application/octet-stream`, whatever type
+  the e-mail claims, and their names are reduced to a file name.
+- RootMind keeps the extracted text but no copy of an e-mail or attachment;
+  opening a hit reads it from the server again.
+- MCP serves e-mails from the index, like files. The MCP server has no
+  connection to the mailbox. A named token limited to some folders sees an
+  account only when it is one of them; the `default` token, and a named token
+  without a folder list, see **every** account.
 
 ### File access
 

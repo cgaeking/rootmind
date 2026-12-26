@@ -4,6 +4,10 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+### Added
+
+- E-mail accounts (IMAP, read-only) in the backend: the text of every e-mail in every folder and its attachments are indexed, with text recognition (OCR) for scanned attachments as for folders. Later runs download only new e-mails; moved ones keep their text and deleted ones leave the index. Search, questions and MCP clients find and read them like files, with each account as a folder. The password is stored encrypted and is never returned. See [SECURITY.md](SECURITY.md#e-mail-accounts) for what indexing e-mails from strangers means.
+
 ## [2.11.0] - 2026-12-26
 
 ### Added

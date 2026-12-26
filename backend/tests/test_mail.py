@@ -1,0 +1,518 @@
+"""E-mail accounts: reading the mailbox, following changes, the REST routes and MCP."""
+
+from __future__ import annotations
+
+import logging
+import ssl
+
+import pytest
+import yaml
+from imap_server import PASSWORD, USER, ImapServer, mail
+from test_ocr import _drain, _scanned_pdf
+
+from rootmind import ocr, tools
+from rootmind.api.app import create_connectors
+from rootmind.config import AppConfig, ConnectorConfig, MailAccountConfig, app_home
+from rootmind.database.repository import DocumentRepository
+from rootmind.indexer import Indexer, SyncManager
+from rootmind.mail import MailError, MailLoginError, client, message, secret
+from scripts import corpus_writers as w
+
+needs_tesseract = pytest.mark.skipif(ocr.tesseract() is None, reason="Tesseract is not installed")
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    imap = ImapServer(tmp_path)
+    monkeypatch.setattr(
+        client, "_tls_context", lambda: ssl.create_default_context(cafile=str(imap.certificate))
+    )
+    yield imap
+    imap.stop()
+
+
+@pytest.fixture
+def account(server, tmp_path):
+    """Build a sync manager for the account; again after a change of its settings."""
+    repos = []
+
+    def build(with_ocr: bool = False) -> SyncManager:
+        cfg = AppConfig(
+            connectors=[
+                ConnectorConfig(
+                    name="mail",
+                    type="imap",
+                    ocr=with_ocr,
+                    mail=MailAccountConfig(
+                        host="127.0.0.1",
+                        port=server.port,
+                        username=USER,
+                        password=secret.encrypt(app_home(), PASSWORD),
+                    ),
+                )
+            ]
+        )
+        cfg.database.path = str(tmp_path / "db" / "index.db")
+        repo = DocumentRepository(cfg.database.path)
+        repos.append(repo)
+        connectors = create_connectors(cfg)
+        return SyncManager(repo, connectors, cfg, Indexer(repo, connectors, cfg))
+
+    yield build
+    for repo in repos:
+        repo.engine.dispose()
+
+
+def _find(manager: SyncManager, words: str) -> list[str]:
+    return [r["file_name"] for r in manager.db.search_fulltext(words, limit=20)]
+
+
+def _paths(manager: SyncManager) -> set[str]:
+    return {d["file_path"] for d in manager.db.list_documents()}
+
+
+# --- the mailbox -----------------------------------------------------------------------
+
+
+def test_indexes_every_folder_with_attachments(server, account):
+    server.add("INBOX", mail("Offer", "The brass lantern costs 20 euros."))
+    server.add(
+        "Entw&APw-rfe",
+        mail(
+            "Contract", "See below", attachments={"terms.pdf": w.pdf_bytes([["Notice: 60 days"]])}
+        ),
+    )
+    manager = account()
+    result = manager.incremental_sync()["results"]["mail"]
+
+    assert result == {"total": 2, "indexed": 2, "skipped": 0, "errors": 0, "removed": 0}
+    assert _find(manager, "lantern") == ["Offer"]
+    assert _find(manager, "bernd@example.org") != []
+    assert _find(manager, "notice days") == ["terms.pdf"]
+    assert _paths(manager) == {
+        "INBOX/Offer",
+        "Entwürfe/Contract",
+        "Entwürfe/Contract/terms.pdf",
+    }
+
+
+def test_only_new_messages_are_downloaded_and_nothing_is_changed(server, account):
+    server.add("INBOX", mail("First", "one"))
+    manager = account()
+    manager.incremental_sync()
+    server.downloads.clear()
+
+    server.add("INBOX", mail("Second", "two"))
+    result = manager.incremental_sync()["results"]["mail"]
+    assert server.downloads == [("INBOX", 2)]
+    assert (result["indexed"], result["skipped"]) == (1, 1)
+
+    server.downloads.clear()
+    manager.incremental_sync()
+    assert server.downloads == []
+    commands = {line.split(" ", 1)[0] for line in server.log}
+    assert commands <= {"CAPABILITY", "AUTHENTICATE", "LIST", "EXAMINE", "UID", "LOGOUT"}
+    assert all("BODY.PEEK[" in line for line in server.log if "FETCH" in line)
+
+
+def test_a_moved_message_is_found_once_in_its_new_folder(server, account):
+    uid = server.add(
+        "INBOX", mail("Invoice", "April rent", attachments={"rent.txt": b"Rent for April"})
+    )
+    manager = account()
+    manager.incremental_sync()
+    before = {d["doc_id"] for d in manager.db.list_documents()}
+    server.downloads.clear()
+
+    server.move("INBOX", uid, "Archive")
+    result = manager.incremental_sync()["results"]["mail"]
+    assert server.downloads == []
+    assert result["removed"] == 0
+    assert _paths(manager) == {"Archive/Invoice", "Archive/Invoice/rent.txt"}
+    assert {d["doc_id"] for d in manager.db.list_documents()} == before
+
+
+def test_a_copy_is_indexed_once(server, account):
+    raw = mail("Twice", "same text")
+    server.add("INBOX", raw)
+    uid = server.add("All", raw)
+    manager = account()
+    manager.incremental_sync()
+    assert _find(manager, "same") == ["Twice"]
+    # One of the two is deleted: the message stays.
+    del server.folders["All"].messages[uid]
+    manager.incremental_sync()
+    assert _paths(manager) == {"INBOX/Twice"}
+
+
+def test_deleted_messages_leave_the_index(server, account):
+    uid = server.add("INBOX", mail("Gone", "secret plan", attachments={"plan.txt": b"plan B"}))
+    server.add("INBOX", mail("Stays", "hello"))
+    manager = account()
+    manager.incremental_sync()
+    del server.folders["INBOX"].messages[uid]
+    assert manager.incremental_sync()["results"]["mail"]["removed"] == 2
+    assert _paths(manager) == {"INBOX/Stays"}
+
+
+def test_an_unreachable_server_removes_nothing(server, account):
+    server.add("INBOX", mail("Kept", "hello"))
+    manager = account()
+    manager.incremental_sync()
+    server.stop()
+    result = manager.incremental_sync()["results"]["mail"]
+    assert "No connection to the mail server" in result["error"]
+    assert _paths(manager) == {"INBOX/Kept"}
+
+
+def test_renumbered_folder_is_compared_without_downloads(server, account):
+    server.add("INBOX", mail("Same", "hello"))
+    manager = account()
+    manager.incremental_sync()
+    server.downloads.clear()
+    box = server.folders["INBOX"]
+    box.validity, box.messages = 2, {77: box.messages[1]}
+    manager.incremental_sync()
+    assert server.downloads == []
+    assert _paths(manager) == {"INBOX/Same"}
+    assert manager.db.mail_uids("mail") == {("INBOX", 2): {77}}
+
+
+def test_a_dropped_connection_is_opened_again(server, account):
+    for n in range(4):
+        server.add("INBOX", mail(f"Mail {n}", "text", number=n))
+    server.drop_at = 2
+    manager = account()
+
+    # The server hangs up once; after that it answers again.
+    original = client.Mailbox._connect
+
+    def connect(self):
+        if self._folder is not None:
+            server.drop_at = None
+        original(self)
+
+    client.Mailbox._connect = connect
+    try:
+        result = manager.incremental_sync()["results"]["mail"]
+    finally:
+        client.Mailbox._connect = original
+    assert result["indexed"] == 4
+
+
+def test_an_interrupted_first_run_continues(server, account):
+    for n in range(4):
+        server.add("INBOX", mail(f"Mail {n}", "text", number=n))
+    server.drop_at = 2
+    manager = account()
+    assert "error" in manager.incremental_sync()["results"]["mail"]
+    assert len(_paths(manager)) == 2
+    server.drop_at = None
+    server.downloads.clear()
+    manager.incremental_sync()
+    assert len(_paths(manager)) == 4
+    assert len(server.downloads) == 2
+
+
+def test_full_sync_reads_everything_again(server, account):
+    server.add("INBOX", mail("Again", "text"))
+    manager = account()
+    manager.incremental_sync()
+    server.downloads.clear()
+    manager.full_sync()
+    assert server.downloads == [("INBOX", 1)]
+    assert _paths(manager) == {"INBOX/Again"}
+
+
+def test_too_large_messages_are_not_downloaded(server, account):
+    server.add("INBOX", mail("Huge", "x" * 2_000_000))
+    manager = account()
+    manager.config.indexer.max_file_size_mb = 1
+    manager.incremental_sync()
+    assert server.downloads == []
+    assert _paths(manager) == set()
+
+
+@needs_tesseract
+def test_scanned_attachment_is_found_after_ocr_is_turned_on(server, account):
+    scan = _scanned_pdf("Kaufvertrag Musterhaus")
+    server.add("INBOX", mail("Scan", "attached", attachments={"scan.pdf": scan}))
+    server.add("INBOX", mail("Plain", "no attachment"))
+    account().incremental_sync()
+    server.downloads.clear()
+
+    manager = account(with_ocr=True)
+    manager.incremental_sync()
+    assert server.downloads == [("INBOX", 1)]  # only the message with the scan
+    assert _drain(manager) == 1
+    assert _find(manager, "Musterhaus") == ["scan.pdf"]
+    server.downloads.clear()
+    manager.incremental_sync()
+    assert server.downloads == []
+
+
+@needs_tesseract
+def test_ocr_waits_for_an_unreachable_server(server, account):
+    scan = _scanned_pdf("Kaufvertrag Musterhaus")
+    server.add("INBOX", mail("Scan", "attached", attachments={"scan.pdf": scan}))
+    manager = account(with_ocr=True)
+    manager.incremental_sync()
+    server.stop()
+    worker = manager.ocr_worker
+    worker.process(manager.db.ocr_next(["mail"]), ocr.tesseract())
+    assert manager.db.ocr_pending(["mail"])["documents"] == 1
+    assert "mail" in worker._retry_at
+
+
+# --- login -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("password", ["wrong", "wröng", 'q"uo\\te'])
+def test_refused_login_never_shows_the_password(server, caplog, password):
+    with caplog.at_level(logging.DEBUG), pytest.raises(MailLoginError) as error:
+        client.Mailbox("127.0.0.1", server.port, USER, password).__enter__()
+    assert password not in str(error.value) + caplog.text
+
+
+def test_ascii_password_with_special_characters(server):
+    server.password = 'q"uo\\te'
+    with client.Mailbox("127.0.0.1", server.port, USER, server.password) as box:
+        assert box.folders() == ["INBOX"]
+
+
+def test_an_untrusted_certificate_is_refused(server, monkeypatch):
+    monkeypatch.setattr(client, "_tls_context", ssl.create_default_context)
+    with pytest.raises(MailError, match="certificate"):
+        client.Mailbox("127.0.0.1", server.port, USER, PASSWORD).__enter__()
+
+
+# --- messages --------------------------------------------------------------------------
+
+
+def test_html_only_message():
+    raw = (
+        b"Subject: =?utf-8?q?Gr=C3=BC=C3=9Fe?=\r\nContent-Type: text/html; charset=utf-8\r\n\r\n"
+        b"<html><head><style>p{color:red}</style></head><body><p>Hello&nbsp;<b>Anna</b></p>"
+        b"<script>alert(1)</script><p>Bye</p></body></html>"
+    )
+    parsed = message.parse(raw)
+    assert parsed.subject == "Grüße"
+    assert parsed.text == "Hello Anna\n\nBye"
+
+
+def test_plain_text_wins_over_html():
+    parsed = message.parse(mail("Both", "plain words", html="<p>html words</p>"))
+    assert parsed.text == "plain words"
+
+
+def test_attachment_names_have_no_folders_or_control_characters():
+    parsed = message.parse(mail("x", attachments={"../../a\\b\u202efdp.exe": b"1"}))
+    assert [a.name for a in parsed.attachments] == ["b fdp.exe"]
+
+
+def test_forwarded_message_belongs_to_the_text():
+    from email import message_from_bytes, policy
+    from email.message import EmailMessage
+
+    outer = EmailMessage()
+    outer["Subject"] = "Fwd"
+    outer.set_content("see below")
+    outer.add_attachment(
+        message_from_bytes(
+            mail("Inner", "inner text", attachments={"a.txt": b"A"}), policy=policy.default
+        )
+    )
+    parsed = message.parse(outer.as_bytes())
+    assert "Subject: Inner" in parsed.text and "inner text" in parsed.text
+    assert [a.name for a in parsed.attachments] == ["a.txt"]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"",
+        b"\xff\xfe\x00garbage",
+        b"Content-Type: multipart/mixed\r\n\r\nno boundary",
+        b"Content-Type: text/plain; charset=nonsense\r\n\r\nstill readable",
+        b"Date: yesterday\r\nFrom: <<>>\r\nSubject: =?x?q?broken\r\n\r\ntext",
+        b"Content-Transfer-Encoding: base64\r\n\r\n%%%",
+    ],
+)
+def test_damaged_messages_do_not_fail(raw):
+    message.parse(raw)
+
+
+def test_zip_bomb_is_recognized(monkeypatch):
+    import io
+    import zipfile
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("a", b"0" * 100_000)
+    assert not message.unpacks_too_large(out.getvalue())
+    monkeypatch.setattr(message, "MAX_UNPACKED_BYTES", 50_000)
+    assert message.unpacks_too_large(out.getvalue())
+
+
+# --- the REST API and MCP --------------------------------------------------------------
+
+
+def _account_body(server, **changes):
+    return {
+        "host": "127.0.0.1",
+        "port": server.port,
+        "username": USER,
+        "password": PASSWORD,
+        **changes,
+    }
+
+
+def _sync():
+    from helpers import sync_app_state
+
+    return sync_app_state()
+
+
+def test_account_lifecycle(server, api, rlm_home, caplog):
+    server.add("INBOX", mail("Offer", "The copper kettle"))
+    file = rlm_home / "config.yaml"
+    with caplog.at_level(logging.DEBUG):
+        answers = [api.post("/mail/accounts", json=_account_body(server, ocr=False))]
+        name = answers[0].json()["name"]
+        _sync()
+        hits = api.get("/search", params={"q": "kettle"}).json()["results"]
+        assert [h["file_name"] for h in hits] == ["Offer"]
+        for path in ("/mail/accounts", "/config", "/connectors", "/connectors/" + name):
+            answers.append(api.get(path))
+        # Saving the folders leaves the account alone; the folder list does not show it.
+        config = api.get("/config").json()
+        assert [c["name"] for c in config["connectors"]] == ["docs"]
+        answers.append(api.post("/config", json=config))
+        answers.append(api.patch(f"/mail/accounts/{name}", json={"ocr": True}))
+    assert all(a.status_code == 200 for a in answers)
+    assert api.get("/mail/accounts").json()["accounts"] == [
+        {"name": name, "username": USER, "host": "127.0.0.1", "port": server.port, "ocr": True}
+    ]
+
+    stored = yaml.safe_load(file.read_text(encoding="utf-8"))["connectors"][1]["mail"]["password"]
+    everything = "".join(a.text for a in answers) + caplog.text
+    assert PASSWORD not in everything + file.read_text(encoding="utf-8")
+    assert stored not in everything
+    assert secret.decrypt(rlm_home, stored) == PASSWORD
+
+    assert api.delete(f"/mail/accounts/{name}").status_code == 200
+    assert api.get("/search", params={"q": "kettle"}).json()["results"] == []
+    for saved in rlm_home.glob("config.yaml*"):
+        assert stored not in saved.read_text(encoding="utf-8")
+    assert api.delete(f"/mail/accounts/{name}").status_code == 404
+
+
+def test_several_accounts_and_a_new_password(server, api):
+    first = api.post("/mail/accounts", json=_account_body(server)).json()["name"]
+    again = api.post("/mail/accounts", json=_account_body(server)).json()["name"]
+    other = api.post("/mail/accounts", json=_account_body(server, host="localhost"))
+    assert first == again
+    # "localhost" is not in the test certificate.
+    assert other.status_code == 502 and "certificate" in other.json()["detail"]
+    assert len(api.get("/mail/accounts").json()["accounts"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("changes", "status"),
+    [
+        ({"password": "wrong-secret"}, 400),  # pragma: allowlist secret
+        ({"host": "bad host"}, 400),
+        ({"host": "http://x"}, 400),
+        ({"password": "a\r\nb"}, 400),  # pragma: allowlist secret
+        ({"port": 1}, 502),
+    ],
+)
+def test_an_account_that_does_not_work_is_not_saved(server, api, changes, status):
+    body = _account_body(server, **changes)
+    answer = api.post("/mail/accounts", json=body)
+    assert answer.status_code == status
+    assert body["password"] not in answer.text
+    assert api.get("/mail/accounts").json()["accounts"] == []
+
+
+def test_a_missing_value_does_not_repeat_the_password(server, api):
+    body = _account_body(server)
+    del body["username"]
+    answer = api.post("/mail/accounts", json=body)
+    assert answer.status_code == 400
+    assert "wörd" not in answer.text
+
+
+def test_open_a_hit(server, api):
+    uid = server.add(
+        "INBOX",
+        mail(
+            "Lease",
+            "See the file",
+            attachments={"löse.txt": b"The lease ends in May", "x.zip": b"PK"},
+        ),
+    )
+    api.post("/mail/accounts", json=_account_body(server))
+    _sync()
+    hit = api.get("/search", params={"q": "lease ends"}).json()["results"][0]
+    doc_id = hit["doc_id"]
+    assert hit["file_name"] == "löse.txt"
+
+    opened = api.get(f"/documents/{doc_id}/mail").json()
+    assert (opened["subject"], opened["folder"], opened["text"]) == (
+        "Lease",
+        "INBOX",
+        "See the file",
+    )
+    assert opened["from"] == "Bernd Beispiel <bernd@example.org>"
+    assert opened["attachment"] == 0
+    assert [a["name"] for a in opened["attachments"]] == ["löse.txt", "x.zip"]
+    file = api.get(f"/documents/{doc_id}/mail/attachments/0")
+    assert file.content == b"The lease ends in May"
+    assert file.headers["content-type"] == "application/octet-stream"
+    assert api.get(f"/documents/{doc_id}/mail/attachments/2").status_code == 404
+
+    del server.folders["INBOX"].messages[uid]
+    assert api.get(f"/documents/{doc_id}/mail").status_code == 404
+    server.stop()
+    assert api.get(f"/documents/{doc_id}/mail").status_code == 502
+    # A file is not an e-mail.
+    file_id = api.get("/search", params={"q": "lantern"}).json()["results"][0]["doc_id"]
+    assert api.get(f"/documents/{file_id}/mail").status_code == 404
+
+
+def test_mcp_tools_find_and_read_mail(server, account):
+    long = "\n".join(f"line {n}" for n in range(2000)) + "\nthe final clause"
+    server.add("INBOX", mail("Agreement", long, attachments={"annex.txt": b"Annex: 30 days"}))
+    manager = account()
+    manager.incremental_sync()
+    server.stop()  # the MCP server reads the index and needs no password
+    connectors = manager.config.connectors
+    ctx = tools.ToolContext(
+        allowed_connectors=frozenset({"mail"}), folders=tools.folder_names(connectors)
+    )
+
+    def call(name, **args):
+        result = tools.execute(name, args, manager.db, ctx)
+        assert not result.is_error, result.text
+        return result.text
+
+    found = call("search_documents", query="final clause", folder=USER, file_type="eml")
+    assert "Agreement" in found and f"Folder: {USER}" in found
+    doc_id = next(d["doc_id"] for d in manager.db.list_documents(file_type="eml"))
+    text = call("read_document", doc_id=doc_id)
+    assert "From: Bernd Beispiel" in text and "the final clause" in text
+    annex = next(d["doc_id"] for d in manager.db.list_documents(file_type="txt"))
+    assert "Annex: 30 days" in call("read_document", doc_id=annex)
+    assert "INBOX/Agreement/annex.txt" in call("get_document_info", doc_id=annex)
+    assert USER in tools.server_instructions(tools.folder_labels(connectors))
+    # A token without the account sees nothing of it.
+    other = tools.ToolContext(allowed_connectors=frozenset({"docs"}))
+    assert tools.execute("read_document", {"doc_id": doc_id}, manager.db, other).is_error
+
+
+def test_password_of_another_key_must_be_entered_again(server, account):
+    manager = account()
+    secret.key_path(app_home()).unlink()
+    result = manager.incremental_sync()["results"]["mail"]
+    assert "Enter it again" in result["error"]
