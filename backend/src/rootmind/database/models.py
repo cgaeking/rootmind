@@ -155,6 +155,44 @@ class OcrDocument(Base):
         return [int(p) for p in self.pages.split()]
 
 
+class MailPlace(Base):
+    """Where an indexed e-mail lies in its mailbox (see rootmind.mail.sync).
+
+    A message has one row per folder that holds it. ``uid`` names it only
+    together with ``uidvalidity``: when the server changes that number, the
+    folder is compared afresh.
+    """
+
+    __tablename__ = "mail_places"
+
+    connector_name: Mapped[str] = mapped_column(String(255), primary_key=True)
+    folder: Mapped[str] = mapped_column(Text, primary_key=True)
+    uidvalidity: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uid: Mapped[int] = mapped_column(Integer, primary_key=True)
+    #: Identifies the message, whichever folder it is in.
+    message_key: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    __table_args__ = (Index("idx_mail_places_key", "connector_name", "message_key"),)
+
+
+class MailDocument(Base):
+    """Which e-mail a document belongs to: the e-mail itself or one of its attachments."""
+
+    __tablename__ = "mail_documents"
+
+    doc_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    connector_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    message_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: The attachment's position in the message; None for the e-mail itself.
+    attachment: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: The folder shown in the document's path (as the server names it).
+    folder: Mapped[str] = mapped_column(Text, nullable=False)
+    #: On the e-mail itself: it has attachments that only OCR can read, and OCR was off.
+    needs_ocr: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    __table_args__ = (Index("idx_mail_documents_key", "connector_name", "message_key"),)
+
+
 class OcrCache(Base):
     """Recognized text by file content and page (0 for an image), so OCR runs once per content."""
 

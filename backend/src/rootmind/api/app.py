@@ -42,10 +42,11 @@ from starlette.websockets import WebSocketClose
 from .. import __version__
 from ..access import UNRESTRICTED, FolderAccess
 from ..auth import PROOF_PATH, TokenError, check_bearer, proof_response
-from ..config import AppConfig, app_home, get_config
+from ..config import MAIL_TYPE, AppConfig, app_home, get_config
 from ..connectors import LocalConnector
 from ..database import DocumentRepository
 from ..indexer import Indexer, SyncManager
+from ..mail import MailConnector
 from .routes import create_router
 
 logger = logging.getLogger(__name__)
@@ -179,10 +180,14 @@ def create_connectors(
                 logger.warning(f"Could not create connector {connector_config.name!r}: {e}")
                 if errors is not None:
                     errors[connector_config.name] = str(e) or type(e).__name__
+        elif connector_config.type == MAIL_TYPE and connector_config.mail is not None:
+            connectors[connector_config.name] = MailConnector(
+                connector_config.name, connector_config.mail, app_home()
+            )
         else:
             logger.warning(
                 f"Unsupported connector type {connector_config.type!r} for connector "
-                f"{connector_config.name!r}; only 'local' is supported"
+                f"{connector_config.name!r}; only 'local' and 'imap' are supported"
             )
 
     return connectors

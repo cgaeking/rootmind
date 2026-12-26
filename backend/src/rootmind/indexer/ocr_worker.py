@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import Any
 
 from .. import ocr
@@ -20,6 +21,8 @@ from ..config import AppConfig
 from ..connectors.base import BaseConnector
 from ..database.models import OcrDocument
 from ..database.repository import DocumentRepository
+from ..mail.client import MailError
+from ..mail.secret import PasswordUnreadableError
 from .indexer import page_count
 
 logger = logging.getLogger(__name__)
@@ -28,6 +31,8 @@ logger = logging.getLogger(__name__)
 IDLE_SECONDS = 60
 #: How long it waits before looking for Tesseract again when none is installed.
 NO_ENGINE_SECONDS = 300
+#: How long the attachments of an e-mail account wait when its server cannot be reached.
+MAIL_RETRY_SECONDS = 300
 
 # Shared by every worker of the process: a config reload replaces the worker,
 # and the user's "pause" must survive that. One document is recognized at a
@@ -67,6 +72,8 @@ class OcrWorker:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        # E-mail accounts whose server failed, and when to try them again.
+        self._retry_at: dict[str, float] = {}
         #: ``{"file_path", "page", "pages"}`` of the document being recognized.
         self.current: dict[str, Any] | None = None
 
@@ -119,7 +126,8 @@ class OcrWorker:
                 if is_paused():
                     self._sleep(IDLE_SECONDS)
                     continue
-                folders = self.folders()
+                now = time.monotonic()
+                folders = [f for f in self.folders() if self._retry_at.get(f, 0) <= now]
                 job = self.db.ocr_next(folders) if folders else None
                 if job is None:
                     self._sleep(IDLE_SECONDS)
@@ -172,6 +180,10 @@ class OcrWorker:
         except FileNotFoundError:
             # Deleted meanwhile; the sync's cleanup removes the document.
             self.db.ocr_forget(job.doc_id)
+        except (MailError, PasswordUnreadableError) as e:
+            # Stays pending until the mail server answers again.
+            logger.info("OCR: %s waits: %s", job.connector_name, e)
+            self._retry_at[job.connector_name] = time.monotonic() + MAIL_RETRY_SECONDS
         except Exception as e:
             logger.warning("OCR failed for %s: %s", job.file_path, e)
             self.db.ocr_finish(job.doc_id, "error", str(e) or type(e).__name__)

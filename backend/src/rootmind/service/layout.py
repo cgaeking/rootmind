@@ -15,6 +15,7 @@ Administrators, ``U`` the installing account, ``M`` the virtual account
         api_token.txt      inherited + M:R
         ngrok_authtoken.txt  protected: SY F, BA F, M R (U: nothing)
         remote_access.json inherited + M:RW (no delete, no permission change)
+        mail_key.txt       inherited (M: nothing), encrypts the e-mail passwords in config.yaml
         db\\                inherited + M (OI)(CI)M
       logs\\                inherited
         backend\\           inherited

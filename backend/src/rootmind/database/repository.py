@@ -9,10 +9,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import bindparam, create_engine, delete, event, func, select, text
+from sqlalchemy import bindparam, create_engine, delete, event, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from .models import Base, Document, OcrCache, OcrDocument, SyncStatus
+from .models import (
+    Base,
+    Document,
+    MailDocument,
+    MailPlace,
+    OcrCache,
+    OcrDocument,
+    SyncStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -347,9 +355,14 @@ class DocumentRepository:
         page_count: int | None = None,
         status: str = "indexed",
         error_message: str | None = None,
+        doc_id: str | None = None,
     ) -> Document:
-        """Insert or update a document."""
-        doc_id = self.generate_doc_id(connector_name, file_path)
+        """Insert or update a document.
+
+        ``doc_id`` is for documents whose path can change (e-mails move
+        between folders); by default the id follows from the path.
+        """
+        doc_id = doc_id or self.generate_doc_id(connector_name, file_path)
 
         with self._get_session() as session:
             doc = session.get(Document, doc_id)
@@ -369,6 +382,8 @@ class DocumentRepository:
             doc.size_bytes = size_bytes
             doc.created_at = created_at
             doc.modified_at = modified_at
+            doc.file_path = file_path
+            doc.file_name = file_name
             doc.content_hash = content_hash
             doc.content_text = content_text
             doc.content_length = len(content_text) if content_text else None
@@ -480,6 +495,7 @@ class DocumentRepository:
                 return 0
             session.execute(delete(Document).where(Document.id.in_(existing)))
             session.execute(delete(OcrDocument).where(OcrDocument.doc_id.in_(existing)))
+            session.execute(delete(MailDocument).where(MailDocument.doc_id.in_(existing)))
             session.commit()
 
         with self.engine.connect() as conn:
@@ -526,6 +542,7 @@ class DocumentRepository:
         with self._get_session() as session:
             names = set(session.execute(select(Document.connector_name).distinct()).scalars())
             names |= set(session.execute(select(SyncStatus.connector_name)).scalars())
+            names |= set(session.execute(select(MailPlace.connector_name).distinct()).scalars())
         orphans = sorted(names - keep)
         removed = 0
         for name in orphans:
@@ -533,6 +550,7 @@ class DocumentRepository:
         if orphans:
             with self._get_session() as session:
                 session.execute(delete(SyncStatus).where(SyncStatus.connector_name.in_(orphans)))
+                session.execute(delete(MailPlace).where(MailPlace.connector_name.in_(orphans)))
                 session.commit()
             logger.info(
                 "Pruned %d document(s) of %d connector(s) no longer in the config",
@@ -550,6 +568,136 @@ class DocumentRepository:
                 )
             ).all()
         return [(row.id, row.file_path) for row in rows]
+
+    # --- e-mails (see rootmind.mail.sync) -------------------------------------------------
+
+    def mail_uids(self, connector_name: str) -> dict[tuple[str, int], set[int]]:
+        """The known messages of an account: ``{(folder, uidvalidity): uids}``."""
+        known: dict[tuple[str, int], set[int]] = {}
+        with self._get_session() as session:
+            for folder, validity, uid in session.execute(
+                select(MailPlace.folder, MailPlace.uidvalidity, MailPlace.uid).where(
+                    MailPlace.connector_name == connector_name
+                )
+            ):
+                known.setdefault((folder, validity), set()).add(uid)
+        return known
+
+    def mail_keys(self, connector_name: str, needs_ocr: bool = False) -> set[str]:
+        """The indexed messages of an account; with ``needs_ocr`` only those waiting for OCR."""
+        query = select(MailDocument.message_key).where(
+            MailDocument.connector_name == connector_name, MailDocument.attachment.is_(None)
+        )
+        if needs_ocr:
+            query = query.where(MailDocument.needs_ocr)
+        with self._get_session() as session:
+            return set(session.execute(query).scalars())
+
+    def mail_places(self, connector_name: str, message_key: str) -> list[MailPlace]:
+        """Every folder and UID under which the last sync found a message."""
+        with self._get_session() as session:
+            rows = session.execute(
+                select(MailPlace).where(
+                    MailPlace.connector_name == connector_name,
+                    MailPlace.message_key == message_key,
+                )
+            ).scalars()
+            places = list(rows)
+            session.expunge_all()
+            return places
+
+    def mail_add_places(self, places: list[MailPlace]) -> None:
+        with self._get_session() as session:
+            for place in places:
+                session.merge(place)
+            session.commit()
+
+    def mail_remove_places(
+        self, connector_name: str, folder: str, uidvalidity: int, uids: Collection[int]
+    ) -> None:
+        gone = list(uids)
+        with self._get_session() as session:
+            for i in range(0, len(gone), _DELETE_BATCH_SIZE):
+                session.execute(
+                    delete(MailPlace).where(
+                        MailPlace.connector_name == connector_name,
+                        MailPlace.folder == folder,
+                        MailPlace.uidvalidity == uidvalidity,
+                        MailPlace.uid.in_(gone[i : i + _DELETE_BATCH_SIZE]),
+                    )
+                )
+            session.commit()
+
+    def mail_set_document(self, document: MailDocument) -> None:
+        with self._get_session() as session:
+            session.merge(document)
+            session.commit()
+
+    def mail_document(self, doc_id: str) -> MailDocument | None:
+        with self._get_session() as session:
+            row = session.get(MailDocument, doc_id)
+            if row is not None:
+                session.expunge(row)
+            return row
+
+    def mail_document_ids(self, connector_name: str, message_key: str) -> dict[int | None, str]:
+        """The documents of one message: ``{attachment position (None: the e-mail): doc_id}``."""
+        with self._get_session() as session:
+            rows = session.execute(
+                select(MailDocument.attachment, MailDocument.doc_id).where(
+                    MailDocument.connector_name == connector_name,
+                    MailDocument.message_key == message_key,
+                )
+            ).all()
+        return {row.attachment: row.doc_id for row in rows}
+
+    def mail_settle(self, connector_name: str, label: Callable[[str], str]) -> int:
+        """After a complete sync: follow moved messages and drop the ones that are gone.
+
+        Args:
+            label: The readable form of a folder name, as used in document paths.
+
+        Returns:
+            Number of documents removed.
+        """
+        with self._get_session() as session:
+            here = (
+                select(MailPlace.uid)
+                .where(
+                    MailPlace.connector_name == MailDocument.connector_name,
+                    MailPlace.message_key == MailDocument.message_key,
+                    MailPlace.folder == MailDocument.folder,
+                )
+                .exists()
+            )
+            rows = session.execute(
+                select(MailDocument).where(MailDocument.connector_name == connector_name, ~here)
+            ).scalars()
+            gone = []
+            for row in list(rows):
+                folder = session.execute(
+                    select(MailPlace.folder)
+                    .where(
+                        MailPlace.connector_name == connector_name,
+                        MailPlace.message_key == row.message_key,
+                    )
+                    .order_by(MailPlace.folder)
+                    .limit(1)
+                ).scalar_one_or_none()
+                if folder is None:
+                    gone.append(row.doc_id)
+                    continue
+                path = session.execute(
+                    select(Document.file_path).where(Document.id == row.doc_id)
+                ).scalar_one_or_none()
+                if path is not None:
+                    moved = label(folder) + path[len(label(row.folder)) :]
+                    session.execute(
+                        update(Document).where(Document.id == row.doc_id).values(file_path=moved)
+                    )
+                row.folder = folder
+            session.commit()
+        return self.delete_documents(gone)
 
     def get_document_meta(self, doc_id: str) -> dict[str, Any] | None:
         """Lightweight document metadata (no content_text).

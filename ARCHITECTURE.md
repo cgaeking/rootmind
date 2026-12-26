@@ -87,6 +87,7 @@ flowchart TB
 | Remote access | `remote_access.py` | Optional ngrok tunnel to MCP over HTTP, run by the MCP service; its settings and status files |
 | CLI | `main.py` | One command tree: `api`, `index`, `rebuild-trigrams`, `mcp`, `mcp-http`, `service` and the client commands; bind and token resolution |
 | Service client | `client/` | `status`, `folders`, `index`, `search`, `ask`, `config llm`, `mcp tokens`, `remote-access`: finds the account's service (`service status`, the listener check), reads the REST token from its file and calls the REST API (see [Command-line client](#command-line-client)) |
+| E-mail accounts | `mail/` | An IMAP account as a connector: `client.py` (read-only connection), `message.py` (text and attachments), `sync.py` (compares each folder's UIDs with the known ones, so only new messages are downloaded and moved ones keep their text), `secret.py` (password encryption). Each e-mail and each supported attachment is a document |
 | Background service | `service/` | `service install`, `uninstall` and `status`, and the service host that the Service Control Manager starts; on Linux the same commands manage two systemd user units of the account (`linux.py`, `systemd.py`, `linux_layout.py`, `procnet.py`) |
 | Desktop app | `desktop/` | Tauri 2 UI for Windows and Linux; a client of the background service over REST: reads its state, connects with its token, repairs it and switches MCP over HTTP; on Linux it also sets the service up and updates it on its own |
 | Installer | `desktop/src-tauri/installer/` | Per-machine NSIS installer; sets up the Windows service for the signed-in account when it runs as that account (else the app does), and removes it on uninstall |
@@ -184,6 +185,7 @@ the CI scripts.
 | `api` options | `--host`, `--port` (0 = a free port, which the log names), `--require-token`. The options of the removed built-in backend, `--exit-with-parent` and `--import-config`, are refused (exit 2) |
 | `service install` options | `--port N\|auto`, `--mcp-http` / `--no-mcp-http`, `--mcp-port N\|auto`, `--mcp-token-from FILE`, `--user-sid SID` (Windows only), `--no-start` |
 | Installer | Installs with `service install --port auto --mcp-port auto --user-sid <signed-in account>` (as SYSTEM, only to update an existing service: without `--user-sid`; skipped otherwise); uninstalls with `service uninstall`, `--purge` when the app data is to be deleted |
+| E-mail accounts | `config.yaml`, `connectors` with `type: imap`: server, user name and the encrypted password; its key in `<RLM_HOME>/data/mail_key.txt` |
 | Token files | `<RLM_HOME>/data/rest_token.txt` (REST), `<RLM_HOME>/data/api_token.txt` (MCP, the token named `default`); named MCP tokens as SHA-256 in `config.yaml`, `mcp_http.tokens` |
 | MCP token routes (REST) | `GET /mcp/tokens` (names, folders, fingerprints, network listener), `POST /mcp/tokens` (`{name, folders}` → the token, once), `DELETE /mcp/tokens/{name}` |
 | Remote access files | `<RLM_HOME>/data/ngrok_authtoken.txt` (the ngrok authtoken, written by the backend), `<RLM_HOME>/data/remote_access.json` (the tunnel's status, written by the MCP service); settings in `config.yaml`, section `remote_access` |
@@ -1181,6 +1183,8 @@ share. The two tokens are separate secrets in separate files.
 | `POST /search`, `GET /search` | Full-text search (limit 1 to 1,000 and 1 to 100); `with_snippets` / `snippets=true` adds snippets, hit positions and pages |
 | `POST /index/refresh` | Start an incremental or full sync in the background; 409 if one is running, 404 for an unknown folder |
 | `GET /index/status`, `GET /index/progress`, `GET /index/recent` | Sync progress and recently indexed files |
+| `GET /mail/accounts`, `POST /mail/accounts`, `PATCH`/`DELETE /mail/accounts/{name}` | E-mail accounts (never with their password); `POST` tries the login first and saves nothing when it fails (400 refused, 502 unreachable) |
+| `GET /documents/{id}/mail`, `GET /documents/{id}/mail/attachments/{index}` | The e-mail of a hit and its attachments, read live from the mail server; 404 when it is gone, 502 when the server cannot be reached |
 | `GET /connectors`, `GET /connectors/{name}` | Configured folders and their status; folders that cannot be used appear with `"available": false` and an `error` |
 | `POST /query` | Ask a question (the agent loop). Returns `answer`, `sources` (with `page`), `tool_calls`, `tokens_used`, `stop_reasons`. 400 without an API key, 422 for an empty or oversized question, 502 for provider errors, 504 on LLM timeout |
 | `POST /chat/title` | Short title for a conversation (one LLM call); same error codes |
