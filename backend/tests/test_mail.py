@@ -8,6 +8,7 @@ import ssl
 import pytest
 import yaml
 from imap_server import PASSWORD, USER, ImapServer, mail
+from sqlalchemy import text
 from test_ocr import _drain, _scanned_pdf
 
 from rootmind import ocr, tools
@@ -16,6 +17,7 @@ from rootmind.config import AppConfig, ConnectorConfig, MailAccountConfig, app_h
 from rootmind.database.repository import DocumentRepository
 from rootmind.indexer import Indexer, SyncManager
 from rootmind.mail import MailError, MailLoginError, client, message, secret
+from rootmind.mail.connector import content_hash
 from scripts import corpus_writers as w
 
 needs_tesseract = pytest.mark.skipif(ocr.tesseract() is None, reason="Tesseract is not installed")
@@ -157,6 +159,30 @@ def test_ignored_spam_and_trash_leave_the_index(server, account):
     settings.ignore_spam_trash = False
     manager.incremental_sync()
     assert len(_paths(manager)) == 5
+
+
+def test_nothing_of_ignored_spam_stays_in_the_database(server, account):
+    shared = b"The same scan"
+    server.add("INBOX", mail("Stays", "wool", attachments={"shared.txt": shared}))
+    server.add("Junk", mail("Prize", "zebra", attachments={"a.txt": b"zebra", "b.txt": shared}))
+    manager = account()
+    manager.incremental_sync()
+    for data in (b"zebra", shared):  # as if OCR had read them
+        manager.db.ocr_store(content_hash(data), 0, "recognized")
+
+    manager.config.connectors[0].mail.ignore_spam_trash = True
+    manager.incremental_sync()
+    kept = {d["doc_id"] for d in manager.db.list_documents()}
+    assert _paths(manager) == {"INBOX/Stays", "INBOX/Stays/shared.txt"}
+    with manager.db.engine.connect() as conn:
+
+        def column(query: str) -> set:
+            return {row[0] for row in conn.execute(text(query))}
+
+        for table in ("documents_fts", "document_trigrams", "mail_documents"):
+            assert column(f"SELECT doc_id FROM {table}") == kept  # noqa: S608
+        assert column("SELECT folder FROM mail_places") == {"INBOX"}
+        assert column("SELECT content_hash FROM ocr_cache") == {content_hash(shared)}
 
 
 @pytest.mark.parametrize("special_use", ["always", "request"])

@@ -816,7 +816,38 @@ class DocumentRepository:
                     )
                 row.folder = folder
             session.commit()
-        return self.delete_documents(gone)
+        return self._delete_with_recognized_text(gone)
+
+    def _delete_with_recognized_text(self, doc_ids: list[str]) -> int:
+        """Delete documents and the text OCR read in them, unless another document has the
+        same content."""
+        removed = 0
+        for i in range(0, len(doc_ids), _DELETE_BATCH_SIZE):
+            batch = doc_ids[i : i + _DELETE_BATCH_SIZE]
+            with self._get_session() as session:
+                hashes = list(
+                    session.execute(
+                        select(Document.content_hash).where(Document.id.in_(batch))
+                    ).scalars()
+                )
+            removed += self.delete_documents(batch)
+            with self._get_session() as session:
+                read = set(
+                    session.execute(
+                        select(OcrCache.content_hash).where(OcrCache.content_hash.in_(hashes))
+                    ).scalars()
+                )
+                if not read:
+                    continue
+                # One pass over the documents: content_hash has no index.
+                read -= set(
+                    session.execute(
+                        select(Document.content_hash).where(Document.content_hash.in_(read))
+                    ).scalars()
+                )
+                session.execute(delete(OcrCache).where(OcrCache.content_hash.in_(read)))
+                session.commit()
+        return removed
 
     def get_document_meta(self, doc_id: str) -> dict[str, Any] | None:
         """Lightweight document metadata (no content_text).
