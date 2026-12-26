@@ -99,7 +99,6 @@ def test_a_download_with_another_hash_is_refused(tmp_path):
     assert bt.fetch(item, cache).read_bytes() == b"model"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the fake 7-Zip is a shell script")
 @pytest.mark.parametrize(("code", "failures", "waits"), [(503, 2, [5, 20]), (404, 1, [])])
 def test_an_overloaded_server_is_asked_again(tmp_path, monkeypatch, code, failures, waits):
     data = b"model"
@@ -122,6 +121,7 @@ def test_an_overloaded_server_is_asked_again(tmp_path, monkeypatch, code, failur
     assert slept == waits
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake 7-Zip is a shell script")
 def test_bundles_program_models_and_licenses(tmp_path, monkeypatch):
     unpacked = tmp_path / "installer-content"
     (unpacked / "doc").mkdir(parents=True)
