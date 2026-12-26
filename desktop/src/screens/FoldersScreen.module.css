@@ -12,3 +12,16 @@
   height: 15px;
   margin: 0;
 }
+
+/* The e-mail accounts screen. */
+.account {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.accountName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

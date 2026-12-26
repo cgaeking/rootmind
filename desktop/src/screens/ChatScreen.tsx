@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, UIEvent } from "react";
 import { Link } from "react-router-dom";
 import { labels, useLanguage } from "../i18n/labels";
 import { useBackend } from "../hooks/useBackend";
 import { useLiveBackend } from "../hooks/useLiveBackend";
 import { useChatStore } from "../state/chatStore";
+import { mailError, openAttachment, openable } from "../api/mail";
 import { openPdfPage } from "../api/pdfPage";
 import { search, getConfig, getDocumentPath, getIndexStatus } from "../api/rlm";
 import { ApiError } from "../api/client";
@@ -15,6 +16,7 @@ import { displayPath } from "../utils/paths";
 import { ConnBanner } from "../components/ConnBanner";
 import { Markdown } from "../components/Markdown";
 import { ChatLoader } from "../components/ChatLoader";
+import { MailDialog } from "../components/MailDialog";
 import { AgentSteps } from "../components/AgentSteps";
 import {
   DEFAULT_MAX_ITERATIONS,
@@ -55,7 +57,7 @@ function EmptyChat() {
         if (cancelled) return;
         const building = index.is_running && index.indexed_documents === 0;
         setHints({
-          noFolders: config.connectors.length === 0,
+          noFolders: config.connectors.length === 0 && Object.keys(index.connectors).length === 0,
           noKey: !(config.llm.api_keys ?? {})[config.llm.provider],
           building,
         });
@@ -185,10 +187,10 @@ function SourceList({
                 type="button"
                 className={styles.sourceIcon}
                 onClick={() => onReveal(s)}
-                title={labels.chat.openFolderTitle}
-                aria-label={labels.chat.openFolderTitle}
+                title={s.mail ? labels.mail.show : labels.chat.openFolderTitle}
+                aria-label={s.mail ? labels.mail.show : labels.chat.openFolderTitle}
               >
-                📁
+                {s.mail ? "✉️" : "📁"}
               </button>
               <button
                 type="button"
@@ -200,7 +202,7 @@ function SourceList({
                     : labels.chat.openFileDefaultTitle
                 }
               >
-                📄 {s.file_name}
+                {s.mail === "message" ? s.file_name : `📄 ${s.file_name}`}
               </button>
               <SourceLocations source={s} locations={locations} onOpen={onOpen} />
             </div>
@@ -221,6 +223,8 @@ export function ChatScreen() {
   const [input, setInput] = useState("");
   const [onlySearch, setOnlySearch] = useState(false);
   const [srcError, setSrcError] = useState<string | null>(null);
+  // The hit whose e-mail is shown.
+  const [mailId, setMailId] = useState<string | null>(null);
   const [loadingMoreKey, setLoadingMoreKey] = useState<string | null>(null);
   const [loadingDescKey, setLoadingDescKey] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -352,19 +356,31 @@ export function ChatScreen() {
   /** Open the file, at `page` when the default PDF viewer can (src-tauri/src/pdfpage.rs). */
   async function openSource(s: QuerySource, page?: number) {
     setSrcError(null);
+    if (s.mail && s.id && (s.mail === "message" || !openable(s.file_name))) {
+      setMailId(s.id);
+      return;
+    }
     try {
+      if (s.mail && s.id) {
+        await openAttachment(s.id, s.file_name, undefined, page);
+        return;
+      }
       const path = await resolveSourcePath(s);
       if (page !== undefined && (await openPdfPage(path, page))) return;
       const { openPath } = await import("@tauri-apps/plugin-opener");
       await openPath(path);
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : String(e);
-      setSrcError(labels.chat.openFileFailed(msg));
+      setSrcError(s.mail ? mailError(e) : labels.chat.openFileFailed(msg));
     }
   }
 
   async function revealSource(s: QuerySource) {
     setSrcError(null);
+    if (s.mail && s.id) {
+      setMailId(s.id);
+      return;
+    }
     try {
       const path = await resolveSourcePath(s);
       const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
@@ -375,6 +391,8 @@ export function ChatScreen() {
     }
   }
 
+  const closeMail = useCallback(() => setMailId(null), []);
+
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -384,6 +402,7 @@ export function ChatScreen() {
 
   return (
     <div className={styles.main}>
+        {mailId && <MailDialog docId={mailId} onClose={closeMail} />}
         <div className={styles.messages} onScroll={onScroll}>
           <ConnBanner />
 

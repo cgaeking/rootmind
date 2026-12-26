@@ -13,7 +13,7 @@ const common = {
   "aria-hidden": true,
 };
 
-export type NavIconName = "chat" | "folder" | "chart" | "settings" | "info";
+export type NavIconName = "chat" | "folder" | "mail" | "chart" | "settings" | "info";
 
 export function NavIcon({ name, className, size = 22 }: Props & { name: NavIconName }) {
   const dims = { width: size, height: size };
@@ -37,6 +37,13 @@ export function NavIcon({ name, className, size = 22 }: Props & { name: NavIconN
       return (
         <svg {...common} {...dims} className={className}>
           <path d="M440 432H72a40 40 0 0 1-40-40V120a40 40 0 0 1 40-40h75.89a40 40 0 0 1 22.19 6.72l27.84 18.56a40 40 0 0 0 22.19 6.72H440a40 40 0 0 1 40 40v240a40 40 0 0 1-40 40M32 192h448" />
+        </svg>
+      );
+    case "mail":
+      return (
+        <svg {...common} {...dims} className={className}>
+          <rect width="416" height="320" x="48" y="96" rx="40" ry="40" />
+          <path d="m112 160 144 112 144-112" />
         </svg>
       );
     case "chart":

@@ -59,6 +59,33 @@ export interface Statistics {
   file_types: Record<string, number>;
 }
 
+/** What a hit from an e-mail account is; missing for a file on disk. */
+export type MailKind = "message" | "attachment" | null;
+
+/** An e-mail account (GET /mail/accounts); the backend never returns the password. */
+export interface MailAccount {
+  name: string;
+  username: string;
+  host: string;
+  port: number;
+  ocr: boolean;
+}
+
+/** An e-mail, read live from the mail server (GET /documents/{id}/mail). */
+export interface MailMessage {
+  doc_id: string;
+  folder: string;
+  subject: string;
+  from: string;
+  to: string;
+  cc: string;
+  date: string | null;
+  text: string;
+  /** The hit's own position when it is an attachment. */
+  attachment: number | null;
+  attachments: { index: number; name: string; size_bytes: number }[];
+}
+
 export interface SearchResult {
   doc_id: string;
   file_name: string;
@@ -70,6 +97,7 @@ export interface SearchResult {
   page_count?: number;
   /** Where the hit is, such as "Page 2"; only with snippets. */
   page?: string | null;
+  mail?: MailKind;
 }
 
 export interface SearchResponse {
@@ -84,6 +112,7 @@ export interface QuerySource {
   file_path: string;
   /** Location such as "Page 2", "Slide 3" or "Sheet: Costs", when known. */
   page?: string | null;
+  mail?: MailKind;
   /** Search-only results: the text around the hit, when loaded. */
   snippet?: string;
 }

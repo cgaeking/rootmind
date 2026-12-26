@@ -8,10 +8,16 @@ vi.mock("../api/rlm", async (importOriginal) => ({
   generateChatTitle: vi.fn(),
   getDocumentPath: vi.fn(),
 }));
+vi.mock("../api/mail", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/mail")>()),
+  getMail: vi.fn(),
+  openAttachment: vi.fn(async () => {}),
+}));
 vi.mock("../api/pdfPage", () => ({ openPdfPage: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn(async () => {}) }));
 
 import { openPath } from "@tauri-apps/plugin-opener";
+import * as mail from "../api/mail";
 import { openPdfPage } from "../api/pdfPage";
 import * as rlm from "../api/rlm";
 import type { AskStreamOptions } from "../api/rlm";
@@ -164,6 +170,52 @@ describe("ChatScreen", () => {
       expect(openPath).toHaveBeenCalledWith(ABS);
       expect(openPdfPage).not.toHaveBeenCalled();
       expect(screen.getByText("Slide 2").tagName).toBe("SPAN");
+    });
+
+    it("shows an e-mail hit, and opens attachments that are documents", async () => {
+      vi.mocked(mail.getMail).mockResolvedValue({
+        doc_id: "m1",
+        folder: "INBOX",
+        subject: "Offer",
+        from: "bernd@example.org",
+        to: "anna@example.org",
+        cc: "",
+        date: null,
+        text: "<b>20 euros</b>",
+        attachment: null,
+        attachments: [
+          { index: 0, name: "offer.pdf", size_bytes: 1 },
+          { index: 1, name: "tool.exe", size_bytes: 1 },
+        ],
+      });
+      await useChatStore.getState().startConversation([
+        {
+          id: 1,
+          role: "assistant",
+          text: "A.",
+          sources: [
+            { id: "m1", file_name: "Offer", file_path: "INBOX/Offer", mail: "message" },
+            {
+              id: "a1",
+              file_name: "terms.pdf",
+              file_path: "INBOX/Offer/terms.pdf",
+              page: "Page 2",
+              mail: "attachment",
+            },
+          ],
+        },
+      ]);
+      renderChat();
+      await click("Open page 2");
+      expect(mail.openAttachment).toHaveBeenLastCalledWith("a1", "terms.pdf", undefined, 2);
+
+      await click("Offer");
+      const dialog = await screen.findByRole("dialog", { name: "Offer" });
+      expect(dialog.textContent).toContain("<b>20 euros</b>");
+      expect(screen.queryByRole("button", { name: /tool\.exe/ })).toBeNull();
+      await click(/offer\.pdf/);
+      expect(mail.openAttachment).toHaveBeenLastCalledWith("m1", "offer.pdf", 0);
+      expect(openPath).not.toHaveBeenCalled();
     });
   });
 });

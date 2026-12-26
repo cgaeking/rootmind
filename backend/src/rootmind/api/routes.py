@@ -28,6 +28,7 @@ from ..config import (
     get_config,
     is_masked,
     load_config,
+    mail_kind,
     mask_secret,
     mcp_network_problems,
     save_config,
@@ -115,6 +116,9 @@ class Source(BaseModel):
     file_path: str = Field(..., description="Path relative to the indexed folder")
     page: str | None = Field(
         None, description="Location, e.g. 'Page 2', 'Slide 3' or 'Sheet: Costs', when known"
+    )
+    mail: Literal["message", "attachment"] | None = Field(
+        None, description="An e-mail or its attachment: open it with GET /documents/{id}/mail"
     )
 
 
@@ -496,6 +500,10 @@ def create_router(app_state: Any) -> APIRouter:
     def configured() -> set[str]:
         return {c.name for c in app_state.config.connectors}
 
+    def with_mail(hit: dict[str, Any]) -> dict[str, Any]:
+        kind = mail_kind(app_state.config.connectors, hit)
+        return {**hit, "mail": kind} if kind else hit
+
     def configured_meta(doc_id: str) -> dict[str, Any]:
         meta = app_state.db.get_document_meta(doc_id)
         if not meta or meta["connector_name"] not in configured():
@@ -588,7 +596,7 @@ def create_router(app_state: Any) -> APIRouter:
 
         return {
             "query": request.query,
-            "results": results,
+            "results": [with_mail(r) for r in results],
             "count": len(results),
         }
 
@@ -612,7 +620,7 @@ def create_router(app_state: Any) -> APIRouter:
 
         return {
             "query": q,
-            "results": results,
+            "results": [with_mail(r) for r in results],
             "count": len(results),
         }
 

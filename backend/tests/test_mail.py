@@ -456,7 +456,9 @@ def test_open_a_hit(server, api):
     _sync()
     hit = api.get("/search", params={"q": "lease ends"}).json()["results"][0]
     doc_id = hit["doc_id"]
-    assert hit["file_name"] == "löse.txt"
+    assert (hit["file_name"], hit["mail"]) == ("löse.txt", "attachment")
+    assert api.get("/search", params={"q": "file Lease"}).json()["results"][0]["mail"] == "message"
+    assert "mail" not in api.get("/search", params={"q": "lantern"}).json()["results"][0]
 
     opened = api.get(f"/documents/{doc_id}/mail").json()
     assert (opened["subject"], opened["folder"], opened["text"]) == (
@@ -469,6 +471,7 @@ def test_open_a_hit(server, api):
     assert [a["name"] for a in opened["attachments"]] == ["löse.txt", "x.zip"]
     file = api.get(f"/documents/{doc_id}/mail/attachments/0")
     assert file.content == b"The lease ends in May"
+    assert api.get(f"/documents/{doc_id}/mail/attachment").content == file.content
     assert file.headers["content-type"] == "application/octet-stream"
     assert api.get(f"/documents/{doc_id}/mail/attachments/2").status_code == 404
 
@@ -509,6 +512,19 @@ def test_mcp_tools_find_and_read_mail(server, account):
     # A token without the account sees nothing of it.
     other = tools.ToolContext(allowed_connectors=frozenset({"docs"}))
     assert tools.execute("read_document", {"doc_id": doc_id}, manager.db, other).is_error
+
+
+def test_sources_of_an_answer_name_the_kind_of_mail(server, account):
+    from rootmind.rlm_engine.engine import KnowledgeBaseEngine
+
+    server.add("INBOX", mail("Agreement", "text", attachments={"annex.txt": b"Annex"}))
+    manager = account()
+    manager.incremental_sync()
+    engine = KnowledgeBaseEngine(manager.db, manager.config, client=object())
+    ctx = tools.ToolContext()
+    ctx.referenced = [{"doc_id": d["doc_id"]} for d in manager.db.list_documents()]
+    sources = {s["file_name"]: s["mail"] for s in engine._extract_sources(ctx)}
+    assert sources == {"Agreement": "message", "annex.txt": "attachment"}
 
 
 def test_password_of_another_key_must_be_entered_again(server, account):

@@ -50,7 +50,8 @@ https://github.com/user-attachments/assets/d3cc0249-a550-4de5-ae6b-55c1291a282f
    "Windows protected your PC", choose **More info**, then **Run anyway** (the
    installer is not code-signed yet).
 2. **Add a folder.** Start RootMind and add a folder with your documents under
-   **Folders**. Indexing starts within about a minute.
+   **Folders**. Indexing starts within about a minute. E-mails: add an IMAP
+   account under **E-mail accounts**.
 3. **Ask.** In **Chat**, tick **Search only** to search without an API key.
    For answers with sources, save an API key from Anthropic, OpenAI or xAI
    under **Settings**, or choose [Ollama](#local-models-with-ollama).
@@ -304,6 +305,12 @@ The full threat model is in [SECURITY.md](SECURITY.md).
 - Text recognition (OCR) for scanned PDFs and images is off by default and
   turned on per folder. It recognizes one page at a time in the background,
   so a large archive of scans takes hours before all of it is searchable.
+- E-mail accounts work over IMAP with a password; signing in through the
+  provider's web page (OAuth) is not supported. Gmail needs an app password,
+  and Microsoft accounts (Outlook.com, Microsoft 365) no longer accept
+  passwords for IMAP. The first run reads the whole mailbox and can take hours.
+  Attachments come from strangers and are read without you opening them; see
+  [SECURITY.md](SECURITY.md#e-mail-accounts).
 - Legacy `.doc` and `.xls` files go to the DOCX and XLSX parsers and usually
   fail to parse.
 - No streaming: the desktop app waits for the complete answer.

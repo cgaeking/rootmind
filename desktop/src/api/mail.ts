@@ -1,0 +1,75 @@
+import { labels } from "../i18n/labels";
+import type { MailAccount, MailMessage } from "../types/api";
+import { api, ApiError, apiResponse } from "./client";
+
+// The backend talks to the mail server during these requests (it gives up
+// after 60 s itself).
+const MAIL_TIMEOUT_MS = 90_000;
+
+export const getMailAccounts = () => api<{ accounts: MailAccount[] }>("/mail/accounts");
+
+/** Add an account, or change the password of an existing one (same user name and server). */
+export const saveMailAccount = (account: {
+  username: string;
+  password: string;
+  host: string;
+  port?: number;
+}) =>
+  api<MailAccount>(
+    "/mail/accounts",
+    { method: "POST", body: JSON.stringify(account) },
+    { timeoutMs: MAIL_TIMEOUT_MS },
+  );
+
+export const setMailOcr = (name: string, ocr: boolean) =>
+  api<MailAccount>(`/mail/accounts/${encodeURIComponent(name)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ ocr }),
+  });
+
+export const removeMailAccount = (name: string) =>
+  api<unknown>(`/mail/accounts/${encodeURIComponent(name)}`, { method: "DELETE" });
+
+export const getMail = (docId: string, signal?: AbortSignal) =>
+  api<MailMessage>(
+    `/documents/${encodeURIComponent(docId)}/mail`,
+    { signal },
+    { timeoutMs: MAIL_TIMEOUT_MS },
+  );
+
+/** Whether an attachment can be opened (src-tauri/src/mailfile.rs has the same list). */
+export function openable(name: string): boolean {
+  return /\.(txt|md|csv|pdf|docx?|xlsx?|pptx|png|jpe?g|tiff?|bmp|webp)$/i.test(name);
+}
+
+/**
+ * Fetch an attachment from the mail server and open it in the default program:
+ * the one at `index` in the hit's e-mail, or without it the hit itself.
+ */
+export async function openAttachment(
+  docId: string,
+  name: string,
+  index?: number,
+  page = 0,
+): Promise<void> {
+  const base = `/documents/${encodeURIComponent(docId)}/mail`;
+  const res = await apiResponse(
+    index === undefined ? `${base}/attachment` : `${base}/attachments/${index}`,
+    undefined,
+    { timeoutMs: MAIL_TIMEOUT_MS },
+  );
+  const data = new Uint8Array(await res.arrayBuffer());
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("open_mail_attachment", data, {
+    headers: { "x-name": encodeURIComponent(name), "x-page": String(page) },
+  });
+}
+
+/** What to tell the user when a request to the mail server failed. */
+export function mailError(e: unknown): string {
+  if (!(e instanceof ApiError)) return String(e);
+  if (e.message.startsWith("The mail server refused the user name")) return labels.mail.loginRefused;
+  if (e.message.startsWith("No connection to the mail server")) return labels.mail.noConnection;
+  if (e.message.startsWith("The e-mail is no longer")) return labels.mail.gone;
+  return e.message;
+}

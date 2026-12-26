@@ -1,0 +1,117 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client";
+import { useLanguageStore } from "../i18n/labels";
+import { useStore } from "../state/store";
+import { resetStore } from "../test/helpers";
+import type { MailAccount } from "../types/api";
+
+vi.mock("../api/mail", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/mail")>()),
+  getMailAccounts: vi.fn(),
+  saveMailAccount: vi.fn(),
+  setMailOcr: vi.fn(),
+  removeMailAccount: vi.fn(),
+}));
+
+const api = await import("../api/mail");
+const { MailScreen } = await import("./MailScreen");
+
+const ANNA: MailAccount = {
+  name: "mail-anna",
+  username: "anna@example.org",
+  host: "imap.example.org",
+  port: 993,
+  ocr: false,
+};
+let stored: MailAccount[];
+
+beforeEach(() => {
+  resetStore();
+  useLanguageStore.getState().setPref("en");
+  useStore.setState({ kind: "custom", baseUrl: "http://127.0.0.1:18001", conn: "online" });
+  stored = [];
+  vi.clearAllMocks();
+  vi.mocked(api.getMailAccounts).mockImplementation(async () => ({ accounts: [...stored] }));
+  vi.mocked(api.saveMailAccount).mockImplementation(async () => {
+    stored = [ANNA];
+    return ANNA;
+  });
+});
+
+afterEach(() => cleanup());
+
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe("MailScreen", () => {
+  it("suggests the server, hides the password and adds the account", async () => {
+    render(<MailScreen />);
+    await screen.findByText("No e-mail accounts yet.");
+    const add = screen.getByRole("button", { name: "Add" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+
+    type("E-mail address or user name", "anna@example.org");
+    expect((screen.getByLabelText("IMAP server") as HTMLInputElement).value).toBe("imap.example.org");
+    type("Password", "pw");
+    expect((screen.getByLabelText("Password") as HTMLInputElement).type).toBe("password");
+    fireEvent.click(add);
+
+    await screen.findByText("Added. The e-mails are being indexed.");
+    expect(api.saveMailAccount).toHaveBeenCalledWith({
+      username: "anna@example.org",
+      password: "pw", // pragma: allowlist secret
+      host: "imap.example.org",
+    });
+    expect(screen.getByText("anna@example.org")).toBeTruthy();
+    expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
+  });
+
+  it("keeps the entries and says what to do when the login is refused", async () => {
+    vi.mocked(api.saveMailAccount).mockRejectedValue(
+      new ApiError(400, "The mail server refused the user name or password. Some …"),
+    );
+    render(<MailScreen />);
+    await screen.findByText("No e-mail accounts yet.");
+    type("E-mail address or user name", "anna");
+    type("Password", "pw");
+    type("IMAP server", "mail.example.org:143");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText(/did not accept the user name or password/);
+    expect(vi.mocked(api.saveMailAccount).mock.calls[0][0]).toMatchObject({
+      host: "mail.example.org",
+      port: 143,
+    });
+    expect((screen.getByLabelText("E-mail address or user name") as HTMLInputElement).value).toBe("anna");
+  });
+
+  it("changes the password, OCR and removes an account", async () => {
+    stored = [ANNA];
+    vi.mocked(api.setMailOcr).mockImplementation(async () => {
+      stored = [{ ...ANNA, ocr: true }];
+      return stored[0];
+    });
+    vi.mocked(api.removeMailAccount).mockImplementation(async () => {
+      stored = [];
+    });
+    render(<MailScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "New password" }));
+    const field = screen.getByLabelText("New password", { selector: "input" }) as HTMLInputElement;
+    expect(field.type).toBe("password");
+    fireEvent.change(field, { target: { value: "new" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Password saved.");
+    expect(vi.mocked(api.saveMailAccount).mock.calls[0][0]).toEqual({
+      username: ANNA.username,
+      password: "new", // pragma: allowlist secret
+      host: ANNA.host,
+      port: 993,
+    });
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    await waitFor(() => expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Remove anna@example.org" }));
+    await screen.findByText("No e-mail accounts yet.");
+    expect(api.removeMailAccount).toHaveBeenCalledWith("mail-anna");
+  });
+});

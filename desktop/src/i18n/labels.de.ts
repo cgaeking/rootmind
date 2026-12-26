@@ -7,6 +7,7 @@ export const labels = {
   nav: {
     chat: "Chat",
     folders: "Ordner",
+    mail: "E-Mail-Konten",
     status: "Status",
     settings: "Einstellungen",
     about: "Über RootMind",
@@ -365,6 +366,33 @@ export const labels = {
     ocrResume: "Fortsetzen",
     ocrUnavailable:
       "Tesseract wurde nicht gefunden, die Texterkennung wartet. Installiere RootMind neu, um es hinzuzufügen.",
+  },
+  mail: {
+    title: "E-Mail-Konten",
+    none: "Noch keine E-Mail-Konten.",
+    loadError: (msg: string) => `Die Konten konnten nicht geladen werden: ${msg}`,
+    addTitle: "Konto hinzufügen",
+    username: "E-Mail-Adresse oder Benutzername",
+    password: "Passwort", // pragma: allowlist secret
+    host: "IMAP-Server",
+    add: "Hinzufügen",
+    adding: "Meldet sich an …",
+    added: "Hinzugefügt. Die E-Mails werden jetzt indiziert.",
+    remove: (name: string) => `${name} entfernen`,
+    newPassword: "Neues Passwort", // pragma: allowlist secret
+    passwordSaved: "Passwort gespeichert.", // pragma: allowlist secret
+    loginRefused:
+      "Der Mailserver hat Benutzername oder Passwort nicht akzeptiert. Manche Anbieter verlangen für IMAP ein App-Passwort.",
+    noConnection: "Der Mailserver ist nicht erreichbar. Prüfe seinen Namen und die Internetverbindung.",
+    gone: "Die E-Mail liegt nicht mehr im Postfach.",
+    show: "E-Mail anzeigen",
+    from: "Von",
+    to: "An",
+    cc: "Kopie",
+    date: "Datum",
+    folder: "Ordner",
+    noSubject: "(kein Betreff)",
+    attachments: "Anhänge",
   },
   folders: {
     subtitle: "Verzeichnisse, die indiziert werden sollen.",
