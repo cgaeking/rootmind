@@ -386,6 +386,7 @@ export const labels = {
     noConnection: "Der Mailserver ist nicht erreichbar. Prüfe seinen Namen und die Internetverbindung.",
     gone: "Die E-Mail liegt nicht mehr im Postfach.",
     show: "E-Mail anzeigen",
+    openInProgram: "Im Mailprogramm öffnen",
     from: "Von",
     to: "An",
     cc: "Kopie",

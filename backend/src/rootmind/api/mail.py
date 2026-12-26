@@ -180,8 +180,8 @@ def add_mail_routes(router: APIRouter, app_state: Any, configured_meta: Any) -> 
 
     # --- from a hit to the e-mail ---------------------------------------------------------
 
-    def fetch(doc_id: str) -> tuple[Any, str, message.Mail]:
-        """The document's row, the folder and the message, live from the server."""
+    def fetch_raw(doc_id: str) -> tuple[Any, str, bytes]:
+        """The document's row, the folder and the raw message, live from the server."""
         meta = configured_meta(doc_id)
         row = app_state.db.mail_document(doc_id)
         connector = app_state.connectors.get(meta["connector_name"])
@@ -193,6 +193,10 @@ def add_mail_routes(router: APIRouter, app_state: Any, configured_meta: Any) -> 
             raise HTTPException(status_code=404, detail=str(e)) from None
         except (MailError, PasswordUnreadableError) as e:
             raise HTTPException(status_code=502, detail=str(e)) from None
+        return row, folder, raw
+
+    def fetch(doc_id: str) -> tuple[Any, str, message.Mail]:
+        row, folder, raw = fetch_raw(doc_id)
         return row, folder, message.parse(raw)
 
     @router.get("/documents/{doc_id}/mail", tags=["Mail"])
@@ -218,6 +222,11 @@ def add_mail_routes(router: APIRouter, app_state: Any, configured_meta: Any) -> 
             ],
         }
 
+    @router.get("/documents/{doc_id}/mail/message", tags=["Mail"])
+    def read_raw_mail(doc_id: str):
+        """The whole e-mail of a hit as an .eml file, read live from the mail server."""
+        return download(message.as_received(fetch_raw(doc_id)[2]), "message.eml")
+
     @router.get("/documents/{doc_id}/mail/attachments/{index}", tags=["Mail"])
     def read_mail_attachment(doc_id: str, index: int):
         """One attachment of a hit's e-mail, read live from the mail server."""
@@ -233,12 +242,15 @@ def add_mail_routes(router: APIRouter, app_state: Any, configured_meta: Any) -> 
         if not 0 <= index < len(mail.attachments):
             raise HTTPException(status_code=404, detail="No such attachment")
         attachment = mail.attachments[index]
+        return download(attachment.data, attachment.name)
+
+    def download(data: bytes, name: str) -> Response:
         return Response(
-            attachment.data,
+            data,
             # Never the type the e-mail claims: a browser must not run it.
             media_type="application/octet-stream",
             headers={
-                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(attachment.name, safe='')}",
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}",
                 "X-Content-Type-Options": "nosniff",
                 "Cache-Control": "no-store",
             },

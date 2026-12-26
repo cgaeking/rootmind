@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { getMail, mailError, openAttachment, openable } from "../api/mail";
+import {
+  getMail,
+  hasMailProgram,
+  mailError,
+  openAttachment,
+  openInMailProgram,
+  openable,
+} from "../api/mail";
 import { AbortedError } from "../api/client";
 import { labels } from "../i18n/labels";
 import type { MailMessage } from "../types/api";
@@ -11,7 +18,13 @@ import styles from "./MailDialog.module.css";
 export function MailDialog({ docId, onClose }: { docId: string; onClose: () => void }) {
   const [mail, setMail] = useState<MailMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [opening, setOpening] = useState<number | null>(null);
+  // What is being opened: an attachment, or the e-mail in the mail program.
+  const [opening, setOpening] = useState<number | "mail" | null>(null);
+  const [mailProgram, setMailProgram] = useState(false);
+
+  useEffect(() => {
+    hasMailProgram().then(setMailProgram, () => {});
+  }, []);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -25,11 +38,12 @@ export function MailDialog({ docId, onClose }: { docId: string; onClose: () => v
     return () => abort.abort();
   }, [docId]);
 
-  async function open(index: number, name: string) {
+  async function open(what: number | "mail", name: string) {
     setError(null);
-    setOpening(index);
+    setOpening(what);
     try {
-      await openAttachment(docId, name, index);
+      if (what === "mail") await openInMailProgram(docId, name);
+      else await openAttachment(docId, name, what);
     } catch (e) {
       setError(mailError(e));
     } finally {
@@ -53,7 +67,19 @@ export function MailDialog({ docId, onClose }: { docId: string; onClose: () => v
       title={mail ? mail.subject || t.noSubject : t.show}
       wide
       onClose={onClose}
-      actions={<Button onClick={onClose}>{labels.common.close}</Button>}
+      actions={
+        <>
+          {mail && mailProgram && (
+            <Button
+              disabled={opening !== null}
+              onClick={() => void open("mail", mail.subject || t.noSubject)}
+            >
+              {t.openInProgram}
+            </Button>
+          )}
+          <Button onClick={onClose}>{labels.common.close}</Button>
+        </>
+      }
     >
       {!mail && !error && <p className="muted">{labels.common.loading}</p>}
       {mail && (

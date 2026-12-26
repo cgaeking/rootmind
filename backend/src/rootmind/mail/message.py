@@ -98,6 +98,12 @@ class _HtmlText(HTMLParser):
             self.parts.append(re.sub(r"\s+", " ", data))
 
 
+def as_received(raw: bytes) -> bytes:
+    """The message without the header that makes Outlook open it as a draft, ready to send."""
+    head, blank, body = raw.partition(b"\r\n\r\n")
+    return re.sub(rb"(?im)^X-Unsent[ \t]*:.*(?:\n[ \t].*)*\n?", b"", head) + blank + body
+
+
 def html_to_text(source: str) -> str:
     """The visible text of an HTML e-mail."""
     parser = _HtmlText()
