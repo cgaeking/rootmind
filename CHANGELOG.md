@@ -4,6 +4,10 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+### Added
+
+- E-mail accounts: for a Gmail address or server, the form shows how to get the app password that Gmail needs, with links to the pages in the Google Account. It fills in `imap.gmail.com` and accepts the app password with the spaces Google shows.
+
 ## [2.14.0] - 2026-12-26
 
 ### Added

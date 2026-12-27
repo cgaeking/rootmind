@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { labels } from "../i18n/labels";
 import { useStore } from "../state/store";
+import { ExternalLink } from "../components/ExternalLink";
 import { openExternal } from "../utils/openExternal";
 import { Dialog, dialogStyles } from "../components/Dialog";
 import { Button } from "../components/ui";
@@ -12,23 +13,6 @@ export const ISSUES_URL = `${REPOSITORY_URL}/issues`;
 
 const AUTHOR = "Christian Gäking";
 const LICENSE = "MIT";
-
-/** A link that opens in the system browser, never in the app's webview. */
-function ExternalLink({ href, children }: { href: string; children: string }) {
-  return (
-    <a
-      href={href}
-      onClick={(e) => {
-        e.preventDefault();
-        void openExternal(href);
-      }}
-      // Middle-click would otherwise open the link in a new webview window.
-      onAuxClick={(e) => e.preventDefault()}
-    >
-      {children}
-    </a>
-  );
-}
 
 /**
  * Menu › About: the app and server versions as they run (they differ when

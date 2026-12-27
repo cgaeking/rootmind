@@ -14,7 +14,10 @@ vi.mock("../api/mail", async (importOriginal) => ({
   removeMailAccount: vi.fn(),
 }));
 
+vi.mock("../utils/openExternal", () => ({ openExternal: vi.fn(async () => {}) }));
+
 const api = await import("../api/mail");
+const { openExternal } = await import("../utils/openExternal");
 const { MailScreen } = await import("./MailScreen");
 
 const ANNA: MailAccount = {
@@ -67,6 +70,34 @@ describe("MailScreen", () => {
     });
     expect(screen.getByText("anna@example.org")).toBeTruthy();
     expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
+  });
+
+  it("explains the app password for Gmail and removes its spaces", async () => {
+    render(<MailScreen />);
+    await screen.findByText("No e-mail accounts yet.");
+    type("E-mail address or user name", "anna@example.org");
+    expect(screen.queryByText("Open app passwords")).toBeNull();
+
+    type("E-mail address or user name", "anna@googlemail.com");
+    expect((screen.getByLabelText("IMAP server") as HTMLInputElement).value).toBe("imap.gmail.com");
+    fireEvent.click(screen.getByText("Open app passwords"));
+    expect(openExternal).toHaveBeenCalledWith("https://myaccount.google.com/apppasswords");
+    type("Password", "abcd efgh\u00a0ijkl mnop");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText("Added. The e-mails are being indexed.");
+    expect(vi.mocked(api.saveMailAccount).mock.calls[0][0]).toMatchObject({
+      password: "abcdefghijklmnop", // pragma: allowlist secret
+      host: "imap.gmail.com",
+    });
+  });
+
+  it("explains it for a company address on Gmail and for a new password too", async () => {
+    stored = [{ ...ANNA, host: "imap.gmail.com" }];
+    render(<MailScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "New password" }));
+    expect(screen.getAllByText("Open app passwords")).toHaveLength(1);
+    type("IMAP server", "imap.gmail.com:993");
+    expect(screen.getAllByText("Open app passwords")).toHaveLength(2);
   });
 
   it("keeps the entries and says what to do when the login is refused", async () => {
