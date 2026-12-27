@@ -62,6 +62,10 @@ _UID = re.compile(rb"\bUID (\d+)")
 _SIZE = re.compile(rb"\bRFC822\.SIZE (\d+)")
 _KEY_FIELDS = "MESSAGE-ID DATE FROM SUBJECT"
 
+# Gmail's answer, to the login or any command, once the day's traffic is used up:
+# "Account exceeded command or bandwidth limits. (Failure)".
+_LIMIT = re.compile(r"exceeded\b.*\bbandwidth", re.IGNORECASE | re.DOTALL)
+
 T = TypeVar("T")
 
 
@@ -71,6 +75,17 @@ class MailError(OSError):
 
 class MailLoginError(MailError):
     """The server refused the user name or password."""
+
+
+class MailLimitError(MailError):
+    """The provider's daily limit is used up (Gmail); a later run continues."""
+
+    def __init__(self) -> None:
+        # The desktop app recognizes the first sentence.
+        super().__init__(
+            "The daily limit of Gmail is reached. Not all e-mails are indexed yet; "
+            "the next run continues."
+        )
 
 
 @dataclass(frozen=True)
@@ -225,6 +240,8 @@ class Mailbox:
             raise self._unreachable(e) from None
         except imaplib.IMAP4.error as e:
             logger.warning("Mail server %s refused the login: %s", self.host, self._clean(e))
+            if _LIMIT.search(str(e)):
+                raise MailLimitError from None
             raise MailLoginError(
                 "The mail server refused the user name or password. Some providers need an "
                 "app password for IMAP."
@@ -239,6 +256,8 @@ class Mailbox:
 
     def _unreachable(self, error: BaseException) -> MailError:
         logger.warning("Mail server %s:%s: %s", self.host, self.port, self._clean(error))
+        if _LIMIT.search(str(error)):
+            return MailLimitError()
         if isinstance(error, ssl.SSLCertVerificationError):
             return MailError(f"The certificate of {self.host} is not valid for this server.")
         return MailError(f"No connection to the mail server {self.host}:{self.port}.")
@@ -260,11 +279,19 @@ class Mailbox:
                     raise self._unreachable(e) from None
                 continue
             except imaplib.IMAP4.error as e:
-                raise MailError(f"The mail server refused a request: {self._clean(e)}") from None
+                raise self._refused(self._clean(e)) from None
             if status != "OK":
-                raise MailError(f"The mail server refused a request: {data!r}"[:300])
+                raise self._refused(repr(data))
             return data
         raise AssertionError("unreachable")
+
+    def _refused(self, answer: str) -> MailError:
+        if not _LIMIT.search(answer):
+            return MailError(f"The mail server refused a request: {answer}"[:300])
+        logger.warning("Mail server %s: %s", self.host, answer[:300])
+        # Every further request would be refused too: end the connection, and the run with it.
+        self.close()
+        return MailLimitError()
 
     # --- reading --------------------------------------------------------------------
 

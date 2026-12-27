@@ -86,6 +86,25 @@ describe("StatusScreen", () => {
     expect(placeholders(container)).toBe(4 + 8);
   });
 
+  it("says that Gmail's daily limit is reached, without an error", async () => {
+    const connector = {
+      connector_name: "mail-anna",
+      folder_name: "anna@gmail.com",
+      documents_total: 9000,
+      documents_indexed: 4000,
+      is_syncing: false,
+      error_message: "The daily limit of Gmail is reached. Not all e-mails are …",
+    };
+    vi.mocked(api.getStatus).mockResolvedValueOnce({
+      is_running: false,
+      connectors: { "mail-anna": connector },
+    } as unknown as StatusResponse);
+    await open();
+    expect(screen.getByText(/Not all e-mails of anna@gmail.com are indexed yet/)).toBeTruthy();
+    expect(screen.getByText("incomplete")).toBeTruthy();
+    expect(screen.queryByText(/Not all e-mails are …/)).toBeNull();
+  });
+
   it("ends the placeholders when loading fails", async () => {
     const { container } = await open();
     await act(async () => requests[0].reject(new Error("timeout")));

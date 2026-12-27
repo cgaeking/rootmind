@@ -346,6 +346,9 @@ export const labels = {
       "Liest neue oder geänderte Dateien neu ein. Ansonsten läuft die Indizierung automatisch im Hintergrund.",
     incSyncStarted: "Aktualisierung gestartet.",
     syncAlreadyRunning: "Eine Synchronisierung läuft bereits.",
+    mailLimit: (account: string) =>
+      `Das Tageslimit von Gmail ist erreicht. Von ${account} sind noch nicht alle E-Mails im Index; bei der nächsten Indizierung geht es weiter.`,
+    incomplete: "unvollständig",
     recentTitle: "Zuletzt indiziert",
     noDocuments: "Noch keine Dokumente.",
     foldersTitle: "Verzeichnisse",
@@ -378,6 +381,14 @@ export const labels = {
     add: "Hinzufügen",
     adding: "Meldet sich an …",
     added: "Hinzugefügt. Die E-Mails werden jetzt indiziert.",
+    gmail: {
+      intro: "Gmail braucht ein App-Passwort, dein normales Google-Passwort geht hier nicht:",
+      twoStep: "Schalte in deinem Google-Konto die Bestätigung in zwei Schritten ein:",
+      twoStepLink: "Google-Konto öffnen",
+      create: "Erstelle ein App-Passwort mit dem Namen RootMind:",
+      createLink: "App-Passwörter öffnen",
+      enter: "Trage das 16-stellige Passwort hier ein. Der IMAP-Server ist imap.gmail.com.",
+    },
     ignoreSpamTrash: "Spam und Papierkorb ignorieren",
     ignoreSpamTrashHint: "Wirkt ab der nächsten Indizierung des Kontos.",
     remove: (name: string) => `${name} entfernen`,
@@ -386,6 +397,7 @@ export const labels = {
     loginRefused:
       "Der Mailserver hat Benutzername oder Passwort nicht akzeptiert. Manche Anbieter verlangen für IMAP ein App-Passwort.",
     noConnection: "Der Mailserver ist nicht erreichbar. Prüfe seinen Namen und die Internetverbindung.",
+    limit: "Das Tageslimit von Gmail ist erreicht. Versuche es später noch einmal.",
     gone: "Die E-Mail liegt nicht mehr im Postfach.",
     show: "E-Mail anzeigen",
     openInProgram: "Im Mailprogramm öffnen",

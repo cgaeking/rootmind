@@ -12,6 +12,7 @@ import {
   resumeOcr,
 } from "../api/rlm";
 import { ApiError } from "../api/client";
+import { isMailLimit } from "../api/mail";
 import { lastStatus, loadStatistics, rememberStatus } from "../state/statusCache";
 import type { OcrStatus, ProgressResponse, RecentDoc, Statistics, StatusResponse } from "../types/api";
 import { Badge, Banner, Button, Row, Section } from "../components/ui";
@@ -203,6 +204,10 @@ export function StatusScreen() {
       : 0;
   const number = (format: (s: Statistics) => string) =>
     stats ? format(stats) : statsFailed ? "—" : undefined;
+  // Accounts whose last run ended at Gmail's daily limit.
+  const limited = Object.values(status?.connectors ?? {}).filter(
+    (c) => !c.is_syncing && isMailLimit(c.error_message),
+  );
   const fileTypes = stats && Object.entries(stats.file_types).sort((a, b) => b[1] - a[1]);
 
   return (
@@ -256,6 +261,12 @@ export function StatusScreen() {
                 {labels.status.scanning}
               </p>
             )}
+
+            {limited.map((c) => (
+              <Banner key={c.connector_name}>
+                {labels.status.mailLimit(c.folder_name ?? c.connector_name)}
+              </Banner>
+            ))}
 
             <Row>
               <Button onClick={() => void startSync()} disabled={!status || syncing}>
@@ -346,6 +357,8 @@ export function StatusScreen() {
                         the number. Only a problem with the folder itself shows. */}
                     {c.is_syncing ? (
                       <Badge tone="ok">{labels.status.running}</Badge>
+                    ) : isMailLimit(c.error_message) ? (
+                      <Badge tone="muted">{labels.status.incomplete}</Badge>
                     ) : c.error_message ? null : (
                       <Badge tone="muted">{labels.status.ok}</Badge>
                     )}
@@ -353,7 +366,7 @@ export function StatusScreen() {
                   <span className="muted">
                     {labels.status.syncSummary(fmtNum(c.documents_indexed), fmtNum(c.documents_total), fmtDate(c.last_sync_at))}
                   </span>
-                  {c.error_message && <Banner tone="err">{c.error_message}</Banner>}
+                  {c.error_message && !isMailLimit(c.error_message) && <Banner tone="err">{c.error_message}</Banner>}
                 </div>
               ))}
             </Section>

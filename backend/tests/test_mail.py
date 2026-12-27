@@ -298,6 +298,26 @@ def test_an_interrupted_first_run_continues(server, account):
     assert len(server.downloads) == 2
 
 
+def test_the_daily_limit_ends_the_run_and_the_next_one_continues(server, account):
+    for n in range(4):
+        server.add("INBOX", mail(f"Mail {n}", "text", number=n))
+    server.limit_at = 2
+    manager = account()
+    for _ in range(2):  # refused while reading, then at the login
+        result = manager.incremental_sync()["results"]["mail"]
+        assert result["error"].startswith("The daily limit of Gmail is reached.")
+        assert len(_paths(manager)) == 2
+        assert len([c for c in server.log if "BODY.PEEK[]" in c]) == 3
+    status = manager.get_status()["connectors"]["mail"]
+    assert status["error_message"].startswith("The daily limit of Gmail is reached.")
+    assert (status["documents_indexed"], status["documents_total"]) == (2, 4)
+
+    server.limit_at = None
+    manager.incremental_sync()
+    assert len(_paths(manager)) == 4
+    assert manager.get_status()["connectors"]["mail"]["error_message"] is None
+
+
 def test_a_database_error_shows_its_cause_and_what_is_indexed(server, account, monkeypatch):
     from sqlalchemy import text
 

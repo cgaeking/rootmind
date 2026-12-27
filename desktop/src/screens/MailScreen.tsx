@@ -8,15 +8,19 @@ import {
   updateMailAccount,
 } from "../api/mail";
 import { ConnBanner } from "../components/ConnBanner";
+import { ExternalLink } from "../components/ExternalLink";
 import { Banner, Button, Field, Row, Section, TextInput } from "../components/ui";
 import { isCurrentBackend, useLiveBackend } from "../hooks/useLiveBackend";
 import { labels, useLanguage } from "../i18n/labels";
 import type { MailAccount } from "../types/api";
 import styles from "./FoldersScreen.module.css";
 
+const GMAIL_HOST = "imap.gmail.com";
+
 /** The usual IMAP server of an address, until the user types another one. */
 function usualHost(username: string): string {
   const domain = username.split("@")[1]?.trim() ?? "";
+  if (/^(gmail|googlemail)\.com$/i.test(domain)) return GMAIL_HOST;
   return domain.includes(".") ? `imap.${domain}` : "";
 }
 
@@ -24,6 +28,39 @@ function usualHost(username: string): string {
 function hostAndPort(text: string): { host: string; port?: number } {
   const m = text.trim().match(/^([^:]+):(\d+)$/);
   return m ? { host: m[1], port: Number(m[2]) } : { host: text.trim() };
+}
+
+/** Gmail only accepts app passwords, also for company addresses with a domain of their own. */
+function isGmail(host: string): boolean {
+  return /^imap\.(gmail|googlemail)\.com$/i.test(host);
+}
+
+/** Google shows an app password in groups of four; the spaces are not part of it. */
+function passwordFor(host: string, password: string): string {
+  return isGmail(host) ? password.replace(/\s/g, "") : password;
+}
+
+/** Where the app password for Gmail comes from. */
+function GmailSteps() {
+  const t = labels.mail.gmail;
+  return (
+    <div className={styles.steps}>
+      {t.intro}
+      <ol>
+        <li>
+          {t.twoStep}{" "}
+          <ExternalLink href="https://myaccount.google.com/signinoptions/two-step-verification">
+            {t.twoStepLink}
+          </ExternalLink>
+        </li>
+        <li>
+          {t.create}{" "}
+          <ExternalLink href="https://myaccount.google.com/apppasswords">{t.createLink}</ExternalLink>
+        </li>
+        <li>{t.enter}</li>
+      </ol>
+    </div>
+  );
 }
 
 const NEW = "";
@@ -81,13 +118,14 @@ export function MailScreen() {
   }
 
   const server = host ?? usualHost(username);
+  const address = hostAndPort(server);
 
   function add(e: FormEvent) {
     e.preventDefault();
     const account = {
       username: username.trim(),
-      password,
-      ...hostAndPort(server),
+      password: passwordFor(address.host, password),
+      ...address,
       ignore_spam_trash: ignoreSpamTrash,
     };
     void change(
@@ -105,7 +143,7 @@ export function MailScreen() {
 
   function savePassword(e: FormEvent, a: MailAccount) {
     e.preventDefault();
-    const entered = renew?.password ?? "";
+    const entered = passwordFor(a.host, renew?.password ?? "");
     void change(
       a.name,
       () =>
@@ -156,7 +194,8 @@ export function MailScreen() {
                   </Button>
                 </Row>
                 {renew?.name === a.name && (
-                  <form onSubmit={(e) => savePassword(e, a)}>
+                  <form className={styles.account} onSubmit={(e) => savePassword(e, a)}>
+                    {isGmail(a.host) && <GmailSteps />}
                     <Row>
                       <TextInput
                         type="password"
@@ -215,6 +254,7 @@ export function MailScreen() {
                   onChange={(e) => setUsername(e.currentTarget.value)}
                 />
               </Field>
+              {isGmail(address.host) && <GmailSteps />}
               <Field label={labels.mail.password}>
                 <TextInput
                   type="password"

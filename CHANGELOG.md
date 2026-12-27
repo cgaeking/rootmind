@@ -4,6 +4,11 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+### Added
+
+- E-mail accounts: for a Gmail address or server, the form shows how to get the app password that Gmail needs, with links to the pages in the Google Account. It fills in `imap.gmail.com` and accepts the app password with the spaces Google shows.
+- E-mail accounts: when Gmail's daily limit is reached, the run ends at once instead of trying every remaining e-mail, and Status says next to the indexing that not all e-mails are indexed yet. The next run continues where it stopped.
+
 ## [2.14.0] - 2026-12-26
 
 ### Added

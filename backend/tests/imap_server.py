@@ -20,6 +20,8 @@ from pathlib import Path
 
 USER, PASSWORD = "anna@example.org", 'p"ass\\wörd'  # pragma: allowlist secret
 
+LIMIT = "NO [ALERT] Account exceeded command or bandwidth limits. (Failure)"
+
 
 @dataclass
 class Folder:
@@ -40,6 +42,8 @@ class ImapServer:
         self.downloads: list[tuple[str, int]] = []
         #: Close the connection instead of answering the n-th download from now.
         self.drop_at: int | None = None
+        #: Refuse everything from the n-th download from now, as Gmail does at its daily limit.
+        self.limit_at: int | None = None
         self.certificate = _certificate(folder)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(self.certificate)
@@ -104,6 +108,9 @@ class _Session:
             self.send(f"{tag} {answer} done")
 
     def answer(self, command: str, args: str) -> str | None:
+        limit = self.server.limit_at
+        if command != "CAPABILITY" and limit is not None and limit < 0:
+            return LIMIT
         if command == "CAPABILITY":
             offered = "" if self.server.special_use == "always" else " SPECIAL-USE"
             self.send("* CAPABILITY IMAP4REV1 AUTH=PLAIN" + offered)
@@ -165,6 +172,10 @@ class _Session:
                     self.server.drop_at -= 1
                     if self.server.drop_at < 0:
                         return None
+                if self.server.limit_at is not None:
+                    self.server.limit_at -= 1
+                    if self.server.limit_at < 0:
+                        return LIMIT
                 self.server.downloads.append((self.name, uid))
                 data, name = raw, "BODY[]"
             # Attributes after the literal, as some servers send them.

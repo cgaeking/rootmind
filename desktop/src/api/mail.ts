@@ -85,11 +85,16 @@ export async function openInMailProgram(docId: string, subject: string): Promise
   await invoke("open_mail_message", data, { headers: { "x-name": encodeURIComponent(subject) } });
 }
 
+/** Whether a message of the backend says that Gmail's daily limit is reached. */
+export const isMailLimit = (message: string | null) =>
+  message?.startsWith("The daily limit of Gmail is reached") ?? false;
+
 /** What to tell the user when a request to the mail server failed. */
 export function mailError(e: unknown): string {
   if (!(e instanceof ApiError)) return String(e);
   if (e.message.startsWith("The mail server refused the user name")) return labels.mail.loginRefused;
   if (e.message.startsWith("No connection to the mail server")) return labels.mail.noConnection;
+  if (isMailLimit(e.message)) return labels.mail.limit;
   if (e.message.startsWith("The e-mail is no longer")) return labels.mail.gone;
   return e.message;
 }

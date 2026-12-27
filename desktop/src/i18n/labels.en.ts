@@ -345,6 +345,9 @@ export const labels = {
       "Re-reads new or changed files. Indexing otherwise runs automatically in the background.",
     incSyncStarted: "Update started.",
     syncAlreadyRunning: "A sync is already running.",
+    mailLimit: (account: string) =>
+      `The daily limit of Gmail is reached. Not all e-mails of ${account} are indexed yet; the next indexing continues.`,
+    incomplete: "incomplete",
     recentTitle: "Recently indexed",
     noDocuments: "No documents yet.",
     foldersTitle: "Folders",
@@ -376,6 +379,14 @@ export const labels = {
     add: "Add",
     adding: "Signing in …",
     added: "Added. The e-mails are being indexed.",
+    gmail: {
+      intro: "Gmail needs an app password; your normal Google password does not work here:",
+      twoStep: "Turn on 2-Step Verification in your Google Account:",
+      twoStepLink: "Open Google Account",
+      create: "Create an app password named RootMind:",
+      createLink: "Open app passwords",
+      enter: "Enter the 16-character password here. The IMAP server is imap.gmail.com.",
+    },
     ignoreSpamTrash: "Ignore spam and trash",
     ignoreSpamTrashHint: "Takes effect the next time the account is indexed.",
     remove: (name: string) => `Remove ${name}`,
@@ -384,6 +395,7 @@ export const labels = {
     loginRefused:
       "The mail server did not accept the user name or password. Some providers need an app password for IMAP.",
     noConnection: "The mail server cannot be reached. Check its name and the internet connection.",
+    limit: "The daily limit of Gmail is reached. Try again later.",
     gone: "The e-mail is no longer in the mailbox.",
     show: "Show e-mail",
     openInProgram: "Open in mail program",
