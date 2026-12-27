@@ -331,7 +331,8 @@ Das vollständige Bedrohungsmodell steht in [SECURITY.md](SECURITY.md)
   des Anbieters (OAuth) wird nicht unterstützt. Gmail braucht ein App-Passwort,
   Microsoft-Konten (Outlook.com, Microsoft 365) nehmen für IMAP keine
   Passwörter mehr an. Der erste Durchlauf liest das ganze Postfach und kann
-  Stunden dauern. Anhänge kommen von Fremden und werden gelesen, ohne dass du
+  Stunden dauern, bei einem großen Gmail-Postfach Tage: Gmail begrenzt die
+  Datenmenge pro Tag. Anhänge kommen von Fremden und werden gelesen, ohne dass du
   sie öffnest; siehe [SECURITY.md](SECURITY.md#e-mail-accounts).
 - Alte `.doc`- und `.xls`-Dateien gehen an die DOCX- und XLSX-Parser und
   lassen sich meist nicht parsen.

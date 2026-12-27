@@ -308,7 +308,8 @@ The full threat model is in [SECURITY.md](SECURITY.md).
 - E-mail accounts work over IMAP with a password; signing in through the
   provider's web page (OAuth) is not supported. Gmail needs an app password,
   and Microsoft accounts (Outlook.com, Microsoft 365) no longer accept
-  passwords for IMAP. The first run reads the whole mailbox and can take hours.
+  passwords for IMAP. The first run reads the whole mailbox and can take hours,
+  with a large Gmail mailbox days: Gmail limits the traffic per day.
   Attachments come from strangers and are read without you opening them; see
   [SECURITY.md](SECURITY.md#e-mail-accounts).
 - Legacy `.doc` and `.xls` files go to the DOCX and XLSX parsers and usually

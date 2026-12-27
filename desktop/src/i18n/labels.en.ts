@@ -345,6 +345,9 @@ export const labels = {
       "Re-reads new or changed files. Indexing otherwise runs automatically in the background.",
     incSyncStarted: "Update started.",
     syncAlreadyRunning: "A sync is already running.",
+    mailLimit: (account: string) =>
+      `The daily limit of Gmail is reached. Not all e-mails of ${account} are indexed yet; the next indexing continues.`,
+    incomplete: "incomplete",
     recentTitle: "Recently indexed",
     noDocuments: "No documents yet.",
     foldersTitle: "Folders",
@@ -392,6 +395,7 @@ export const labels = {
     loginRefused:
       "The mail server did not accept the user name or password. Some providers need an app password for IMAP.",
     noConnection: "The mail server cannot be reached. Check its name and the internet connection.",
+    limit: "The daily limit of Gmail is reached. Try again later.",
     gone: "The e-mail is no longer in the mailbox.",
     show: "Show e-mail",
     openInProgram: "Open in mail program",

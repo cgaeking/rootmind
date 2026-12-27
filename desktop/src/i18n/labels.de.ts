@@ -346,6 +346,9 @@ export const labels = {
       "Liest neue oder geänderte Dateien neu ein. Ansonsten läuft die Indizierung automatisch im Hintergrund.",
     incSyncStarted: "Aktualisierung gestartet.",
     syncAlreadyRunning: "Eine Synchronisierung läuft bereits.",
+    mailLimit: (account: string) =>
+      `Das Tageslimit von Gmail ist erreicht. Von ${account} sind noch nicht alle E-Mails im Index; bei der nächsten Indizierung geht es weiter.`,
+    incomplete: "unvollständig",
     recentTitle: "Zuletzt indiziert",
     noDocuments: "Noch keine Dokumente.",
     foldersTitle: "Verzeichnisse",
@@ -394,6 +397,7 @@ export const labels = {
     loginRefused:
       "Der Mailserver hat Benutzername oder Passwort nicht akzeptiert. Manche Anbieter verlangen für IMAP ein App-Passwort.",
     noConnection: "Der Mailserver ist nicht erreichbar. Prüfe seinen Namen und die Internetverbindung.",
+    limit: "Das Tageslimit von Gmail ist erreicht. Versuche es später noch einmal.",
     gone: "Die E-Mail liegt nicht mehr im Postfach.",
     show: "E-Mail anzeigen",
     openInProgram: "Im Mailprogramm öffnen",
