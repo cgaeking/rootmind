@@ -65,10 +65,10 @@ flowchart LR
    search, read the window around a hit, perhaps search again with other words,
    then answer.
 3. **The loop is bounded.** The loop makes at most 10 model calls that may
-   request tools. If the model is still searching after that, one final call
+   request tools (`llm.max_iterations`). If the model is still searching after that, one final call
    with tools disabled asks it to answer from what it has found. At most 8
    tool calls run per model turn, and the tool results of one question are
-   capped at 200,000 characters; calls beyond that get an error result
+   capped at 200,000 characters (`llm.max_tool_result_chars`); calls beyond that get an error result
    instead of running. Every LLM call has a timeout, a read returns at most
    50,000 characters, tool errors go back to the model as error results
    instead of ending the loop, and an answer cut off by the output token

@@ -106,6 +106,15 @@ def app_home() -> Path:
 EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 ReasoningEffort = Literal["auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"]
 
+# Budget of one question (see LLMConfig.max_iterations and max_tool_result_chars).
+# The upper bounds keep a question finite, also when a document tries to steer it.
+DEFAULT_MAX_ITERATIONS, MIN_ITERATIONS, MAX_ITERATIONS = 10, 1, 100
+DEFAULT_TOOL_RESULT_CHARS, MIN_TOOL_RESULT_CHARS, MAX_TOOL_RESULT_CHARS = (
+    200_000,
+    10_000,
+    2_000_000,
+)
+
 
 class LLMConfig(BaseModel):
     """LLM provider configuration."""
@@ -126,6 +135,14 @@ class LLMConfig(BaseModel):
     # output_config.effort). "auto" takes the cheapest value the model supports;
     # a value the model does not support also falls back to the cheapest one.
     reasoning_effort: ReasoningEffort = "auto"
+    # How long one question may search: model calls that may use tools, and
+    # characters of tool output. After either, the model answers from what it has.
+    max_iterations: int = Field(
+        default=DEFAULT_MAX_ITERATIONS, ge=MIN_ITERATIONS, le=MAX_ITERATIONS
+    )
+    max_tool_result_chars: int = Field(
+        default=DEFAULT_TOOL_RESULT_CHARS, ge=MIN_TOOL_RESULT_CHARS, le=MAX_TOOL_RESULT_CHARS
+    )
 
 
 class DatabaseConfig(BaseModel):
@@ -494,7 +511,7 @@ def save_config(data: dict, config_path: str | Path | None = None) -> AppConfig:
 
         if llm_in.get("base_url") is not None:
             check_base_url(llm_in["base_url"])
-        for key in ("provider", "model", "base_url"):
+        for key in ("provider", "model", "base_url", "max_iterations", "max_tool_result_chars"):
             if key in llm_in:
                 raw_llm[key] = llm_in[key]
         check_api_key(llm_in.get("api_key"))
