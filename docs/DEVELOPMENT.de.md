@@ -351,7 +351,9 @@ curl -X POST http://127.0.0.1:8000/query \
 ```
 
 Die Antwort enthält `answer`, `sources` (mit `page`, wo bekannt),
-`tool_calls` und `tokens_used`. Die Frage, Such-Snippets und
+`tool_calls` und `tokens_used`. Mit `"evaluate": true` darf das Modell jedes
+passende Dokument einzeln lesen, und `evaluations` enthält die Tabellen (siehe
+[Evaluate all](../ARCHITECTURE.md#evaluate-all), englisch). Die Frage, Such-Snippets und
 Dokumentauszüge gehen an den konfigurierten Anbieter; siehe
 [SECURITY.md](../SECURITY.md) (englisch).
 

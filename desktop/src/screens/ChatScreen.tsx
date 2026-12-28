@@ -18,6 +18,7 @@ import { Markdown } from "../components/Markdown";
 import { ChatLoader } from "../components/ChatLoader";
 import { MailDialog } from "../components/MailDialog";
 import { AgentSteps } from "../components/AgentSteps";
+import { EvaluationTable } from "../components/EvaluationTable";
 import {
   DEFAULT_MAX_ITERATIONS,
   SEARCH_PAGE,
@@ -226,6 +227,8 @@ export function ChatScreen() {
 
   const [input, setInput] = useState("");
   const [onlySearch, setOnlySearch] = useState(false);
+  // For one question only, since it costs a model call per document.
+  const [evaluateAll, setEvaluateAll] = useState(false);
   const [srcError, setSrcError] = useState<string | null>(null);
   // The hit whose e-mail is shown.
   const [mailId, setMailId] = useState<string | null>(null);
@@ -275,6 +278,8 @@ export function ChatScreen() {
     if (!q || loadingHere) return;
     setInput("");
     const isQuestion = !onlySearch;
+    const evaluate = isQuestion && evaluateAll;
+    setEvaluateAll(false);
 
     // Add the question to the conversation it was typed in (a new one when
     // none is open); the run writes the answer there (state/runs.ts).
@@ -286,7 +291,7 @@ export function ChatScreen() {
         })
       : await startConversation([{ id: userId, role: "user", text: q }]);
     if (!conv) return; // deleted in the meantime
-    await runRequest(conv, q, isQuestion);
+    await runRequest(conv, q, isQuestion, evaluate);
   }
 
   /** Update one message of conversation `convId` (not necessarily the one on screen). */
@@ -424,6 +429,9 @@ export function ChatScreen() {
                 ].join(" ")}
               >
                 {m.md ? <Markdown>{m.text}</Markdown> : m.text}
+                {m.evaluations?.map((evaluation, i) => (
+                  <EvaluationTable key={i} evaluation={evaluation} onOpen={openSource} />
+                ))}
                 {m.searchMode && m.sources && m.sources.length > 0 ? (
                   <div className={styles.searchBlock}>
                     <div className={styles.searchHeader}>
@@ -499,6 +507,16 @@ export function ChatScreen() {
             rows={1}
           />
           <div className={styles.controls}>
+            {!onlySearch && (
+              <label className={styles.toggle} title={labels.chat.evaluateAllTitle}>
+                <input
+                  type="checkbox"
+                  checked={evaluateAll}
+                  onChange={(e) => setEvaluateAll(e.currentTarget.checked)}
+                />
+                {labels.chat.evaluateAll}
+              </label>
+            )}
             <label className={styles.toggle}>
               <input
                 type="checkbox"

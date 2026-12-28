@@ -90,6 +90,10 @@ class _ProgressSpan(Span):
         self._emit = emit
 
     @never_raises
+    def progress(self, done: int, total: int) -> None:
+        self._emit({"type": "tool_progress", "step": self._step, "done": done, "total": total})
+
+    @never_raises
     def _finish(self) -> None:
         summary = _model_summary if self.kind == "model_call" else _tool_summary
         self._emit(

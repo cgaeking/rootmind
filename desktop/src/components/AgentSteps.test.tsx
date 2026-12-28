@@ -49,6 +49,17 @@ function finishedSteps(): AgentStep[] {
 }
 
 describe("applyStepEvent", () => {
+  it("counts the documents of an evaluation", () => {
+    let steps = applyStepEvent(
+      [],
+      { type: "tool_start", step: 1, iteration: 1, name: "evaluate_documents", arguments: {} },
+      1000,
+    );
+    steps = applyStepEvent(steps, { type: "tool_progress", step: 1, done: 37, total: 312 }, 2000);
+    expect(stepTitle(steps[0], 10)).toBe("Evaluating every matching document");
+    expect(stepDetail(steps[0], 3000)).toContain("37 of 312");
+  });
+
   it("adds a step on start and completes it on end", () => {
     const steps = finishedSteps();
     expect(steps.map((s) => [s.step, s.kind, s.durationMs])).toEqual([

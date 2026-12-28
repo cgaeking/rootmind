@@ -123,9 +123,15 @@ export function cancelRun(convId: string) {
 /**
  * Ask `q` in conversation `conv`, whose last message is the question itself,
  * and write the answer (or the error or cancel note) there when it arrives.
+ * With `evaluate`, the model may read every matching document one by one.
  * Returns when the request has ended.
  */
-export async function runRequest(conv: Conversation, q: string, isQuestion: boolean): Promise<void> {
+export async function runRequest(
+  conv: Conversation,
+  q: string,
+  isQuestion: boolean,
+  evaluate = false,
+): Promise<void> {
   const convId = conv.id;
   if (isRunning(convId)) return;
   const earlier = conv.messages.slice(0, -1);
@@ -183,6 +189,7 @@ export async function runRequest(conv: Conversation, q: string, isQuestion: bool
         .map((m) => ({ role: m.role, text: m.text }));
       const res = await askQuestionStream(q, {
         history,
+        evaluate,
         signal: abort.signal,
         onStart: (start) => patchRun(convId, (r) => ({ ...r, maxIterations: start.max_iterations })),
         onStep: (event) =>
@@ -193,6 +200,7 @@ export async function runRequest(conv: Conversation, q: string, isQuestion: bool
         role: "assistant",
         text: res.answer,
         sources: res.sources,
+        ...(res.evaluations?.length ? { evaluations: res.evaluations } : {}),
         md: true,
       });
     }

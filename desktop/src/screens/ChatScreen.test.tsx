@@ -116,6 +116,24 @@ describe("ChatScreen", () => {
     for (const run of Object.values(useRuns.getState().runs)) run.abort.abort();
   });
 
+  it("asks with Evaluate all for one question only", async () => {
+    act(() => useChatStore.getState().newChat());
+    renderChat();
+    const box = screen.getByLabelText("Evaluate all") as HTMLInputElement;
+    fireEvent.click(box);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Sum?" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+    await vi.waitFor(() => expect(pending).not.toBeNull());
+    expect(pending!.opts.evaluate).toBe(true);
+    expect(box.checked).toBe(false);
+    for (const run of Object.values(useRuns.getState().runs)) run.abort.abort();
+
+    fireEvent.click(screen.getByLabelText("Search only"));
+    expect(screen.queryByLabelText("Evaluate all")).toBeNull(); // a search evaluates nothing
+  });
+
   describe("source pages", () => {
     const ABS = "C:/docs/report.pdf";
 

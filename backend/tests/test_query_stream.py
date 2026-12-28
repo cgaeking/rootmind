@@ -207,3 +207,29 @@ async def test_two_questions_run_at_the_same_time(app_config, indexed_repo):
         # Each stream carries only its own question's steps.
         assert [s["step"] for s in _steps(events) if s["type"].endswith("_start")] == [1, 2, 3]
     assert answers == {"First answer.", "Second answer."}
+
+
+def test_stream_reports_the_progress_and_table_of_an_evaluation(api, use_fake):
+    sync_app_state()
+    args = {
+        "contains": ["paid time off"],
+        "task": "Days off",
+        "columns": [{"name": "Days", "type": "text"}],
+    }
+    entries = '{"entries": [{"page": null, "values": {"Days": "21"}}]}'
+    use_fake(
+        [
+            anthropic_response(tool_use("t1", "evaluate_documents", args)),
+            anthropic_response(text(entries)),
+            anthropic_response(text("21 days.")),
+        ]
+    )
+
+    response = api.post("/query/stream", json={"question": "Days off?", "evaluate": True})
+
+    events = _parse(response.text)
+    progress = [(s["done"], s["total"]) for s in _steps(events) if s["type"] == "tool_progress"]
+    assert progress == [(0, 1), (1, 1)]
+    name, result = events[-1]
+    assert name == "result"
+    assert result["evaluations"][0]["rows"][0]["values"] == ["21"]

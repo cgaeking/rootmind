@@ -970,6 +970,7 @@ receives.
 | Injection framing | Document text is wrapped in `<document>` and `<snippet>` tags; tag-like text inside (any letter case, opening or closing) is escaped, file names in result headers are kept to one line without tags, and the system prompt says to treat it as data | `tools.py`, `engine.py` |
 
 There is no overall time budget per question. In the worst case, a question
+without **Evaluate all** (see [below](#evaluate-all))
 makes `llm.max_iterations` + 2 sequential LLM calls (condense, loop calls,
 fallback; 12 by default), each of which can take `timeout_seconds` x 2 (one
 retry). The desktop app follows the question as a stream and gives up only
@@ -993,6 +994,37 @@ and every read window in the `ToolContext`:
 - If the model only searched or listed, the surfaced documents are used
   instead, preferring those whose file name appears in the answer (at most
   30).
+
+### Evaluate all
+
+A question such as "add up all invoices of this customer" must not miss a
+document. With `evaluate: true` in the request (**Evaluate all** in the chat,
+off again after each question), the loop offers one more tool,
+`evaluate_documents` (`rlm_engine/evaluation.py`). MCP clients do not get it,
+since it needs a model of its own.
+
+1. The model names the words to look for (with alternative spellings), what
+   counts as an entry, and the columns (text, date or amount).
+2. The program lists every matching document and gives each one, on its own
+   and without any tools, to the model, which replies with its entries as
+   JSON. Documents over 20,000 characters are read in parts that overlap by
+   1,500. Four documents are read at a time.
+3. The program adds up the amounts per currency, sorts by date and returns
+   the table with the answer (`evaluations`). The totals never come from the
+   model.
+
+What could be wrong or missing is reported, not left out: documents that
+could not be read, documents without an entry, amounts that are missing or do
+not appear in the text as written (`check`), rows that repeat another one
+(`duplicate`, included in the totals), and documents without readable text,
+which no word can find. Exact copies of a document are read once.
+
+At most 1,000 documents or 2,000 parts are evaluated per call, and more is
+refused with a request to narrow it down. An evaluation costs at least one
+model call per document. A failed call is repeated after 5 and 20 seconds;
+after five failures in a row the rest counts as not read. The stream reports
+the progress as `tool_progress` (`done`, `total`), and closing the connection
+stops the evaluation.
 
 ## The tool layer
 

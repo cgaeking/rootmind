@@ -333,7 +333,9 @@ curl -X POST http://127.0.0.1:8000/query \
 ```
 
 The response contains `answer`, `sources` (with `page` where known),
-`tool_calls` and `tokens_used`. The question, search snippets and document
+`tool_calls` and `tokens_used`. With `"evaluate": true`, the model may read
+every matching document one by one, and `evaluations` holds the tables (see
+[Evaluate all](../ARCHITECTURE.md#evaluate-all)). The question, search snippets and document
 excerpts go to the provider you configured; see [SECURITY.md](../SECURITY.md).
 
 ### 3. Use the tools from an MCP client

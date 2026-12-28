@@ -1,0 +1,84 @@
+.evaluation {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  white-space: normal;
+}
+
+.total {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.warn,
+.details summary.warn {
+  color: var(--danger);
+}
+
+.details summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.details ul {
+  margin: 4px 0;
+  padding-left: 22px;
+}
+
+.scroll {
+  max-height: 420px;
+  overflow: auto;
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.scroll table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.scroll th,
+.scroll td {
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+.scroll th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+}
+.scroll .amount {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.mark {
+  margin-left: 6px;
+  color: var(--danger);
+  font-size: 12px;
+}
