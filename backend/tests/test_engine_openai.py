@@ -12,6 +12,7 @@ from helpers import SDK_TEST_KEY, doc_id, make_engine
 from rootmind import tools
 from rootmind.rlm_engine import engine as engine_module
 from rootmind.rlm_engine.engine import (
+    CONTEXT_FULL_RESULT,
     EMPTY_ANSWER_FALLBACK,
     EMPTY_ANSWER_PROMPT,
     GENERIC_FAILURE_ANSWER,
@@ -173,6 +174,39 @@ async def test_iteration_cap_then_fallback(openai_config, indexed_repo):
     assert final["tools"] == tools.openai_tools()
     assert final["messages"][-1] == {"role": "user", "content": ITERATION_LIMIT_PROMPT}
     assert result["answer"] == "Answer from what was found."
+
+
+@pytest.mark.parametrize("max_iterations", [5, 2])  # in the loop, and in the final call
+async def test_results_beyond_the_context_are_taken_back(
+    openai_config, indexed_repo, max_iterations
+):
+    import openai
+
+    message = "This model's maximum context length is 128000 tokens."
+    error = openai.BadRequestError(
+        message,
+        response=httpx.Response(400, request=httpx.Request("POST", "http://127.0.0.1:9")),
+        body={"message": message, "code": "context_length_exceeded"},
+    )
+    calls = [openai_tool_call(f"c{i}", "get_statistics", {}) for i in range(3)]
+    fake = FakeOpenAI(
+        [
+            openai_response(tool_calls=calls[:1]),
+            openai_response(tool_calls=calls[1:]),
+            error,
+            openai_response(content="From the first result."),
+        ]
+    )
+
+    result = await make_engine(openai_config, indexed_repo, fake).query(
+        "q", max_iterations=max_iterations
+    )
+
+    results = [m["content"] for m in fake.calls[-1]["messages"] if m["role"] == "tool"]
+    assert results[0] != CONTEXT_FULL_RESULT
+    assert results[1:] == [CONTEXT_FULL_RESULT] * 2
+    assert fake.calls[-1]["tool_choice"] == "none"
+    assert result["answer"] == "From the first result."
 
 
 async def test_fallback_failure_returns_generic_message(openai_config, indexed_repo):

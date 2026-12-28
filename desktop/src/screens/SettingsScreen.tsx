@@ -25,6 +25,16 @@ function csvToArr(text: string): string[] {
     .filter(Boolean);
 }
 
+// The budget of one question offered here; config.yaml allows other values too.
+const ROUNDS = [10, 20, 30, 50];
+const READING_CHARS = [200_000, 400_000, 800_000];
+const CHARS_PER_PAGE = 2_500;
+
+/** The choices, with a value set in config.yaml that is not among them. */
+function withCurrent(choices: number[], current: number): number[] {
+  return choices.includes(current) ? choices : [...choices, current].sort((a, b) => a - b);
+}
+
 /** Prefer a sensible default model over just the first in the list. */
 function pickDefaultModel(models: string[]): string {
   return (
@@ -618,6 +628,37 @@ export function SettingsScreen() {
                   </Select>
                 </Field>
               )}
+
+            {config.llm.max_iterations !== undefined && (
+              <Field label={labels.settings.roundsLabel} hint={labels.settings.roundsHint}>
+                <Select
+                  value={config.llm.max_iterations}
+                  onChange={(e) => updateLlm({ max_iterations: Number(e.currentTarget.value) })}
+                >
+                  {withCurrent(ROUNDS, config.llm.max_iterations).map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
+            {config.llm.max_tool_result_chars !== undefined && (
+              <Field label={labels.settings.readingLabel}>
+                <Select
+                  value={config.llm.max_tool_result_chars}
+                  onChange={(e) =>
+                    updateLlm({ max_tool_result_chars: Number(e.currentTarget.value) })
+                  }
+                >
+                  {withCurrent(READING_CHARS, config.llm.max_tool_result_chars).map((n) => (
+                    <option key={n} value={n}>
+                      {labels.settings.readingAmount(n, Math.round(n / CHARS_PER_PAGE))}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
 
             {modelsError && (
               <Banner tone="err">

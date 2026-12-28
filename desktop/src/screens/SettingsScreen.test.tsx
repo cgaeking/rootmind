@@ -402,6 +402,51 @@ describe("SettingsScreen Ollama", () => {
   });
 });
 
+describe("SettingsScreen question budget", () => {
+  function serveBudget(budget: { max_iterations?: number; max_tool_result_chars?: number }) {
+    const config = configFor("a", 11);
+    config.llm = { ...config.llm, ...budget };
+    vi.mocked(rlm.getConfig).mockResolvedValue(config);
+  }
+
+  it("shows both limits and saves the choice", async () => {
+    serveBudget({ max_iterations: 10, max_tool_result_chars: 200_000 });
+    render(<SettingsScreen />);
+
+    const rounds = (await screen.findByLabelText(/^Search rounds/)) as HTMLSelectElement;
+    const reading = screen.getByLabelText(/^Reading per question/) as HTMLSelectElement;
+    expect(rounds.value).toBe("10");
+    expect(reading.selectedOptions[0].textContent).toBe("200,000 characters (about 80 pages)");
+
+    fireEvent.change(rounds, { target: { value: "30" } });
+    fireEvent.change(reading, { target: { value: "400000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(rlm.saveConfig).toHaveBeenCalled());
+    expect(savedConfigs()[0].llm).toMatchObject({
+      max_iterations: 30,
+      max_tool_result_chars: 400_000,
+    });
+  });
+
+  it("keeps a value from config.yaml that is not among the choices", async () => {
+    serveBudget({ max_iterations: 15, max_tool_result_chars: 200_000 });
+    render(<SettingsScreen />);
+
+    const rounds = (await screen.findByLabelText(/^Search rounds/)) as HTMLSelectElement;
+    expect(rounds.value).toBe("15");
+    expect(Array.from(rounds.options).map((o) => o.value)).toEqual(["10", "15", "20", "30", "50"]);
+  });
+
+  it("leaves the limits out for a backend that does not have them", async () => {
+    serveBudget({});
+    render(<SettingsScreen />);
+
+    await screen.findByLabelText(/^Provider/);
+    expect(screen.queryByLabelText(/^Search rounds/)).toBeNull();
+    expect(screen.queryByLabelText(/^Reading per question/)).toBeNull();
+  });
+});
+
 describe("SettingsScreen model check", () => {
   function serveKeyedConfig(effort?: string) {
     const config = configFor("a", 11);

@@ -17,7 +17,7 @@ import { useStore } from "./store";
 export const SEARCH_PAGE = 100;
 // How many recent turns to send for multi-turn context (the backend caps it too).
 const HISTORY_TURNS = 6;
-// The backend's iteration limit, until a question's start event says otherwise.
+// The backend's default iteration limit, until a question's start event says otherwise.
 export const DEFAULT_MAX_ITERATIONS = 10;
 
 /** A request in flight in one conversation. */

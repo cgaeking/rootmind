@@ -67,10 +67,11 @@ flowchart LR
    Ablauf: suchen, den Bereich um einen Treffer lesen, eventuell mit anderen
    Wörtern erneut suchen, dann antworten.
 3. **Die Schleife ist begrenzt.** Die Schleife macht höchstens 10
-   Modellaufrufe, die Tools anfordern dürfen. Sucht das Modell danach noch,
+   Modellaufrufe, die Tools anfordern dürfen (`llm.max_iterations`). Sucht das Modell danach noch,
    bittet ein letzter Aufruf mit abgeschalteten Tools um eine Antwort aus dem
    bisher Gefundenen. Pro Modell-Zug laufen höchstens 8 Tool-Aufrufe, und die
-   Tool-Ergebnisse einer Frage sind auf 200.000 Zeichen begrenzt; Aufrufe
+   Tool-Ergebnisse einer Frage sind auf 200.000 Zeichen begrenzt
+   (`llm.max_tool_result_chars`); Aufrufe
    darüber hinaus bekommen ein Fehlerergebnis, statt zu laufen. Jeder
    LLM-Aufruf hat ein Timeout, ein Lesevorgang liefert höchstens 50.000
    Zeichen, Tool-Fehler gehen als Fehlerergebnis an das Modell zurück, statt
