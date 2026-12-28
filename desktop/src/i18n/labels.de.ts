@@ -472,6 +472,7 @@ export const labels = {
         `${matched.toLocaleString("de")} Dokumente gefunden, ${read.toLocaleString("de")} vollständig gelesen` +
         (copies > 0 ? `, identische Kopien übersprungen: ${copies.toLocaleString("de")}` : ""),
       failed: (n: number) => `Nicht oder nur teilweise gelesen: ${n.toLocaleString("de")}`,
+      unreadablePages: (n: number) => `Seiten ohne Text, leer oder nicht erkannt: ${n.toLocaleString("de")}`,
       noEntry: (n: number) => `Gelesen, nichts Passendes darin: ${n.toLocaleString("de")}`,
       toCheck: (n: number) => `Wert fehlt oder ist unsicher, bitte prüfen: ${n.toLocaleString("de")}`,
       duplicates: (n: number) => `Mögliche Doppelte, in der Summe enthalten: ${n.toLocaleString("de")}`,

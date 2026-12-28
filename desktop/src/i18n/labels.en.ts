@@ -467,6 +467,7 @@ export const labels = {
         `${matched.toLocaleString("en")} documents found, ${read.toLocaleString("en")} read completely` +
         (copies > 0 ? `, exact copies skipped: ${copies.toLocaleString("en")}` : ""),
       failed: (n: number) => `Not read, or only partly: ${n.toLocaleString("en")}`,
+      unreadablePages: (n: number) => `Pages without text, blank or not recognized: ${n.toLocaleString("en")}`,
       noEntry: (n: number) => `Read, nothing matching in it: ${n.toLocaleString("en")}`,
       toCheck: (n: number) => `Value missing or uncertain, please check: ${n.toLocaleString("en")}`,
       duplicates: (n: number) => `Possible duplicates, included in the total: ${n.toLocaleString("en")}`,

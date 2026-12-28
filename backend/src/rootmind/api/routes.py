@@ -175,6 +175,12 @@ class EvaluationTotal(BaseModel):
     rows: int
 
 
+class EvaluationPages(EvaluationDocument):
+    """Pages of a document without readable text."""
+
+    pages: list[int]
+
+
 class EvaluationTable(BaseModel):
     """What ``evaluate`` found: the table, its totals and what was (not) read."""
 
@@ -187,6 +193,7 @@ class EvaluationTable(BaseModel):
     without_text: int = Field(..., description="Documents without readable text in scope")
     failed: list[EvaluationDocument] = Field(..., description="Not read, or only partly")
     no_entry: list[EvaluationDocument] = Field(..., description="Read, but without an entry")
+    unreadable_pages: list[EvaluationPages]
 
 
 class QueryResponse(BaseModel):

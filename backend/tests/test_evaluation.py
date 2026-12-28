@@ -172,6 +172,27 @@ async def test_a_long_document_is_read_in_parts(repo):
     assert table["totals"][0]["sum"] == "210.00"
 
 
+async def test_a_scanned_folder_with_an_unreadable_page_and_an_invoice_twice(repo):
+    page = "[Page {}]\nMiller invoice of January, total 10,00 EUR"
+    doc_id = repo.upsert_document(
+        "docs",
+        "scan.pdf",
+        "scan.pdf",
+        "pdf",
+        content_text="\n\n".join(page.format(n) for n in (1, 2, 4)) + "\n\n[Page 5]\n~ .",
+    ).id
+    repo.ocr_plan(doc_id, "docs", "scan.pdf", "hash", [1, 2, 3, 4, 5, 6])
+    entries = [("2026-01-01", "10.00", "Page 1"), ("2026-01-01", "10.00", "Page 2")]
+
+    result, table = await run(repo, Reader({"scan.pdf": reply(*entries)}))
+
+    assert [r["duplicate"] for r in table["rows"]] == [False, True]
+    assert [(d["file_name"], d["pages"]) for d in table["unreadable_pages"]] == [
+        ("scan.pdf", [3, 5, 6])
+    ]
+    assert "(blank or not recognized): 3" in result.text
+
+
 async def test_a_cut_off_reply_is_read_in_halves(repo):
     add(repo, "many.txt", "Miller invoice 1,00\n" + "y\n" * 3_000 + "invoice 2,00")
     reader = Reader(

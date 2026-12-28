@@ -1008,13 +1008,14 @@ since it needs a model of its own.
 2. The program lists every matching document and gives each one, on its own
    and without any tools, to the model, which replies with its entries as
    JSON. Documents over 20,000 characters are read in parts that overlap by
-   1,500. Four documents are read at a time.
+   3,000. A document can hold many entries, such as a scanned folder. Four documents are read at a time.
 3. The program adds up the amounts per currency, sorts by date and returns
    the table with the answer (`evaluations`). The totals never come from the
    model.
 
 What could be wrong or missing is reported, not left out: documents that
-could not be read, documents without an entry, amounts that are missing or do
+could not be read, pages of a PDF without readable text (blank or not
+recognized), documents without an entry, amounts that are missing or do
 not appear in the text as written (`check`), rows that repeat another one
 (`duplicate`, included in the totals), and documents without readable text,
 which no word can find. Exact copies of a document are read once.

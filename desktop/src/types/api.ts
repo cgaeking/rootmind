@@ -160,6 +160,8 @@ export interface Evaluation {
   without_text: number;
   failed: EvaluationDocument[];
   no_entry: EvaluationDocument[];
+  /** Pages without readable text: blank, or not recognized. */
+  unreadable_pages: (EvaluationDocument & { pages: number[] })[];
 }
 
 export interface QueryResponse {

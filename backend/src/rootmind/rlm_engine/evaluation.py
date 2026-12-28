@@ -25,7 +25,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from .. import tools
+from .. import ocr, tools
 from ..config import ConnectorConfig, mail_kind
 from ..database.repository import DocumentRepository
 from ..tools import ToolContext, ToolInputError, ToolResult
@@ -43,7 +43,7 @@ MAX_ALTERNATIVES = 20
 # each with the end of the part before, in case an entry runs across the cut.
 PART_CHARS = 20_000
 MIN_PART_CHARS = 2_000
-OVERLAP_CHARS = 1_500
+OVERLAP_CHARS = 3_000
 # Documents read at the same time.
 PARALLEL = 4
 # Waits before a failed call is made again (rate limits, a short outage).
@@ -123,14 +123,18 @@ The user turned on "Evaluate all" for this question:
 - The program shows the user the whole table and the totals below your answer. Do not repeat the
   table and do not calculate sums yourself; take them from the result.
 - Say how many documents were read. Name what is missing or uncertain: documents that could not
-  be read, entries marked to check, possible duplicates."""
+  be read, pages without readable text, entries marked to check, possible duplicates.
+- Scanned text has reading errors, so a name can be misspelled in it. When the user names a folder
+  or period, evaluate all of it with a filter and an empty contains, and describe in the task what
+  counts."""
 
 EXTRACT_SYSTEM = """You read one document, or one part of it, and note the entries a table needs.
 
 Reply with JSON only, without any other text:
 {"entries": [{"page": "Page 3", "values": {"<column>": <value>}}]}
 
-- One entry for each item in the document that fits the task. A document can hold several. If
+- One entry for each item in the document that fits the task. A document can hold several: a scan
+  is often a whole folder of letters and invoices, so go through it page by page. If
   nothing fits, reply {"entries": []}.
 - Use exactly the given column names. Use null for a value the document does not state. Never
   guess and never calculate.
@@ -168,6 +172,8 @@ class Evaluation:
     without_text: int = 0
     failed: list[dict[str, Any]] = field(default_factory=list)
     no_entry: list[dict[str, Any]] = field(default_factory=list)
+    # Documents with pages nobody could read, each with its ``pages``.
+    unreadable_pages: list[dict[str, Any]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -180,6 +186,7 @@ class Evaluation:
             "without_text": self.without_text,
             "failed": self.failed,
             "no_entry": self.no_entry,
+            "unreadable_pages": self.unreadable_pages,
         }
 
 
@@ -318,6 +325,7 @@ class _Run:
         self.columns = columns
         self.failures = 0
         self.seen: set[str] = set()
+        self.unreadable: dict[str, list[int]] = {}
 
     def source(self, doc: dict[str, Any]) -> dict[str, Any]:
         """How the table names a document, with what is needed to open it."""
@@ -399,6 +407,11 @@ class _Run:
             if fingerprint in self.seen:
                 return "copy", []
             self.seen.add(fingerprint)
+            if doc["file_type"] == "pdf":
+                state = await asyncio.to_thread(self.repo.ocr_state, doc["doc_id"])
+                pages = ocr.pages_without_text(text, state.page_numbers if state else ())
+                if pages:
+                    self.unreadable[doc["doc_id"]] = pages
             before = ""
             for part in split_text(text, PART_CHARS):
                 more, ok = await self._part(doc["file_name"], before, part)
@@ -509,6 +522,8 @@ async def evaluate(
         outcome, rows = outcomes[index]
         name = run.source(doc)
         result.rows += rows
+        if doc["doc_id"] in run.unreadable:
+            result.unreadable_pages.append({**name, "pages": run.unreadable[doc["doc_id"]]})
         if outcome == "copy":
             result.copies += 1
         elif outcome == "failed":
@@ -534,6 +549,8 @@ def _describe(result: Evaluation) -> str:
         f"Read completely: {result.read:,} (of these without an entry: {len(result.no_entry):,})",
         f"Exact copies, counted once: {result.copies:,}",
         f"NOT read, or only partly: {len(result.failed):,}",
+        f"Pages without readable text in the documents read (blank or not recognized): "
+        f"{sum(len(d['pages']) for d in result.unreadable_pages):,}",
         f"Entries: {len(result.rows):,}",
         f"Entries to check (a value is missing or not found in the text as written): "
         f"{sum(r['check'] for r in result.rows):,}",

@@ -55,10 +55,10 @@ function Documents({
   onOpen,
 }: {
   title: string;
-  documents: EvaluationDocument[];
+  documents: (EvaluationDocument & { pages?: number[] })[];
   /** These are missing from the result. */
   missing?: boolean;
-  onOpen: (s: QuerySource) => void;
+  onOpen: (s: QuerySource, page?: number) => void;
 }) {
   if (documents.length === 0) return null;
   return (
@@ -67,9 +67,15 @@ function Documents({
       <ul>
         {documents.map((d) => (
           <li key={d.doc_id}>
-            <button type="button" className={styles.link} onClick={() => onOpen(toSource(d))}>
+            <button type="button" className={styles.link} onClick={() => onOpen(toSource(d), d.pages?.[0])}>
               {d.file_name}
             </button>
+            {d.pages && (
+              <span className={styles.muted}>
+                {" "}
+                {formatLocations(d.pages.map((n) => `Page ${n}`), labels.chat.locations)}
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -111,6 +117,12 @@ export function EvaluationTable({
       {duplicates > 0 && <div className={styles.warn}>{t.duplicates(duplicates)}</div>}
       {e.without_text > 0 && <div className={styles.warn}>{t.withoutText(e.without_text)}</div>}
       <Documents title={t.failed(e.failed.length)} documents={e.failed} missing onOpen={onOpen} />
+      <Documents
+        title={t.unreadablePages(e.unreadable_pages.reduce((n, d) => n + d.pages.length, 0))}
+        documents={e.unreadable_pages}
+        missing
+        onOpen={onOpen}
+      />
       <Documents title={t.noEntry(e.no_entry.length)} documents={e.no_entry} onOpen={onOpen} />
       {e.rows.length > 0 && (
         <details className={styles.details} open={e.rows.length <= OPEN_ROWS}>

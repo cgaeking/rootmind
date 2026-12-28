@@ -37,6 +37,7 @@ function evaluation(patch: Partial<Evaluation> = {}): Evaluation {
     without_text: 4,
     failed: [{ doc_id: "d9", file_name: "broken.pdf" }],
     no_entry: [],
+    unreadable_pages: [{ doc_id: "d1", file_name: "folder.pdf", pages: [4, 7] }],
     ...patch,
   };
 }
@@ -48,6 +49,8 @@ describe("EvaluationTable", () => {
     expect(text).toContain("Total Amount: 1,180.50 EUR (1 entry)");
     expect(text).toContain("312 documents found, 309 read completely, exact copies skipped: 1");
     expect(text).toContain("Not read, or only partly: 1");
+    expect(text).toContain("Pages without text, blank or not recognized: 2");
+    expect(text).toMatch(/folder\.pdf.*4.*7/);
     expect(text).toContain("Value missing or uncertain, please check: 1");
     expect(text).toContain("Possible duplicates, included in the total: 1");
     expect(text).toContain("Documents without recognized text, not searchable: 4");
@@ -73,7 +76,7 @@ describe("EvaluationTable", () => {
   it("starts closed when it is long", () => {
     const row = evaluation().rows[0];
     const rows = Array.from({ length: 21 }, () => row);
-    render(<EvaluationTable evaluation={evaluation({ rows, failed: [] })} onOpen={vi.fn()} />);
+    render(<EvaluationTable evaluation={evaluation({ rows, failed: [], unreadable_pages: [] })} onOpen={vi.fn()} />);
     expect(screen.getByRole("group").hasAttribute("open")).toBe(false);
   });
 });

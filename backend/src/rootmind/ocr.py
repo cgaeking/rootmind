@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -179,6 +180,22 @@ def merge_pages(content: str, recognized: dict[int, str]) -> str:
     parts = [preamble] if preamble else []
     parts += [f"[Page {n}]\n{pages[n]}" for n in sorted(pages)]
     return "\n\n".join(parts)
+
+
+def pages_without_text(content: str, scanned: Collection[int] = ()) -> list[int]:
+    """The pages of a PDF that hold (almost) no text: blank, or not recognized.
+
+    Known are the pages up to the last one with text, and ``scanned``, the pages
+    that were planned for OCR.
+    """
+    matches = list(_PAGE_MARKER.finditer(content))
+    readable = set()
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(content)
+        if len(re.sub(r"\s", "", content[match.end() : end])) >= MIN_PAGE_TEXT_CHARS:
+            readable.add(int(match.group(1)))
+    last = max((int(m.group(1)) for m in matches), default=0)
+    return sorted(({*range(1, last + 1), *scanned} - {0}) - readable)
 
 
 # --- Tesseract ----------------------------------------------------------------------
