@@ -10,7 +10,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import bindparam, create_engine, delete, event, func, select, text, update
+from sqlalchemy import (
+    Select,
+    bindparam,
+    create_engine,
+    delete,
+    event,
+    false,
+    func,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -225,9 +236,64 @@ def _fts_quote(term: str) -> str:
     return '"' + term.replace('"', '""') + '"'
 
 
+def _search_terms(query: str) -> list[str]:
+    """The words of a query, without FTS5 syntax characters.
+
+    Every term is quoted afterwards (:func:`_fts_quote`), so words like
+    AND/OR/NEAR and hyphenated terms are matched literally.
+    """
+    words = re.sub(r"[^\w\s\-]", " ", query).split()
+    return [t for t in words if len(t) >= 2 and any(c.isalnum() for c in t)]
+
+
 def _sql_time(value: datetime) -> str:
     """A time as SQLAlchemy stores DateTime in SQLite, for comparisons in raw SQL."""
     return value.isoformat(sep=" ", timespec="microseconds")
+
+
+def _listed(
+    query: Select,
+    *,
+    connector_name: str | None = None,
+    file_type: str | None = None,
+    search_filename: str | None = None,
+    connector_names: Collection[str] | None = None,
+    modified_after: datetime | None = None,
+    modified_before: datetime | None = None,
+    doc_ids: Collection[str] | None = None,
+    contains: str | None = None,
+) -> Select:
+    """Restrict ``query`` to the indexed documents the filters leave (see ``list_documents``)."""
+    query = query.where(Document.status == "indexed")
+    if connector_name:
+        query = query.where(Document.connector_name == connector_name)
+    if connector_names is not None:
+        query = query.where(Document.connector_name.in_(list(connector_names)))
+    if file_type:
+        query = query.where(Document.file_type == file_type)
+    if search_filename:
+        query = query.where(Document.file_name.ilike(f"%{search_filename}%"))
+    if modified_after is not None:
+        query = query.where(Document.modified_at >= modified_after)
+    if modified_before is not None:
+        query = query.where(Document.modified_at < modified_before)
+    if doc_ids is not None:
+        query = query.where(
+            text(_IN_DOC_IDS.format(column="documents.id")).bindparams(
+                doc_ids=json.dumps(sorted(doc_ids))
+            )
+        )
+    if contains is not None:
+        terms = _search_terms(contains)
+        if not terms:
+            return query.where(false())
+        query = query.where(
+            text(
+                "documents.id IN (SELECT doc_id FROM documents_fts "
+                "WHERE documents_fts MATCH :contains)"
+            ).bindparams(contains=" AND ".join(_fts_quote(t) + "*" for t in terms))
+        )
+    return query
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -984,11 +1050,7 @@ class DocumentRepository:
         ``modified_after`` / ``modified_before`` to documents modified at or
         after / before those times, ``doc_ids`` to these documents.
         """
-        # Strip FTS5 syntax characters; every remaining term is quoted below,
-        # so words like AND/OR/NEAR and hyphenated terms are matched literally.
-        safe_query = re.sub(r"[^\w\s\-]", " ", query)
-        search_terms = [t for t in safe_query.split() if len(t) >= 2]
-
+        search_terms = _search_terms(query)
         if not search_terms:
             return []
 
@@ -1486,8 +1548,15 @@ class DocumentRepository:
         modified_after: datetime | None = None,
         modified_before: datetime | None = None,
         doc_ids: Collection[str] | None = None,
+        contains: str | None = None,
     ) -> list[dict[str, Any]]:
-        """List documents with metadata (no content), most recently modified first."""
+        """List documents with metadata (no content), most recently modified first.
+
+        ``contains``: only documents with all of these words (or words that start
+        with them) in the text or file name. Unlike :meth:`search_fulltext`, which
+        ranks a limited number of candidates, this leaves none out;
+        :meth:`count_listed` tells how many there are with the same filters.
+        """
         with self._get_session() as session:
             query = select(
                 Document.id,
@@ -1499,26 +1568,18 @@ class DocumentRepository:
                 Document.page_count,
                 Document.modified_at,
                 Document.connector_name,
-            ).where(Document.status == "indexed")
-
-            if connector_name:
-                query = query.where(Document.connector_name == connector_name)
-            if connector_names is not None:
-                query = query.where(Document.connector_name.in_(list(connector_names)))
-            if file_type:
-                query = query.where(Document.file_type == file_type)
-            if search_filename:
-                query = query.where(Document.file_name.ilike(f"%{search_filename}%"))
-            if modified_after is not None:
-                query = query.where(Document.modified_at >= modified_after)
-            if modified_before is not None:
-                query = query.where(Document.modified_at < modified_before)
-            if doc_ids is not None:
-                query = query.where(
-                    text(_IN_DOC_IDS.format(column="documents.id")).bindparams(
-                        doc_ids=json.dumps(sorted(doc_ids))
-                    )
-                )
+            )
+            query = _listed(
+                query,
+                connector_name=connector_name,
+                file_type=file_type,
+                search_filename=search_filename,
+                connector_names=connector_names,
+                modified_after=modified_after,
+                modified_before=modified_before,
+                doc_ids=doc_ids,
+                contains=contains,
+            )
 
             # Stable order (id as tiebreak) so limit/offset pages never overlap.
             query = query.order_by(Document.modified_at.desc(), Document.id)
@@ -1540,6 +1601,11 @@ class DocumentRepository:
                 }
                 for row in rows
             ]
+
+    def count_listed(self, **filters: Any) -> int:
+        """How many documents :meth:`list_documents` finds with these filters, without a limit."""
+        with self._get_session() as session:
+            return session.scalar(_listed(select(func.count(Document.id)), **filters)) or 0
 
     def recent_documents(
         self, limit: int = 20, connector_names: Collection[str] | None = None

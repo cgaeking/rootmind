@@ -603,3 +603,58 @@ def test_folder_names_use_the_last_path_part():
         ConnectorConfig(name="dl", type="local", path="/home/me/Downloads/"),
     ]
     assert tools.folder_names(connectors) == {"docs": "Unterlagen", "dl": "Downloads"}
+
+
+# --- complete lists ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def many_invoices(repo):
+    """60 invoices of one customer, one letter to them, and an invoice of another customer."""
+    for i in range(60):
+        repo.upsert_document(
+            "docs", f"r{i:02}.txt", f"r{i:02}.txt", "txt", content_text=f"Invoice {i} Miller Ltd"
+        )
+    repo.upsert_document("docs", "letter.txt", "letter.txt", "txt", content_text="Dear Miller Ltd")
+    repo.upsert_document("docs", "other.txt", "other.txt", "txt", content_text="Invoice Smith")
+    repo.upsert_document(
+        "private", "hidden.txt", "hidden.txt", "txt", content_text="Invoice Miller"
+    )
+    return repo
+
+
+def test_a_list_by_content_can_be_read_completely(many_invoices):
+    names: list[str] = []
+    args = {"contains": "miller invoice", "limit": 25}
+    headers = []
+    for offset in (0, 25, 50):
+        result = tools.execute("list_documents", {**args, "offset": offset}, many_invoices, _ctx())
+        headers.append(result.text.splitlines()[0])
+        names += re.findall(r"^- (\S+)", result.text, re.MULTILINE)
+
+    assert headers == [
+        "Documents: 60 found, this list shows 1-25. Not complete: continue with offset=25",
+        "Documents: 60 found, this list shows 26-50. Not complete: continue with offset=50",
+        "Documents: 60 found, this list shows 51-60",
+    ]
+    assert sorted(names) == [f"r{i:02}.txt" for i in range(60)]  # each once, no other customer
+
+    beyond = tools.execute("list_documents", {**args, "offset": 99}, many_invoices, _ctx())
+    assert beyond.text == "No more documents: 60 in total, offset 99."
+
+
+def test_a_search_says_when_more_documents_match(many_invoices):
+    cut = tools.execute(
+        "search_documents", {"query": "miller invoice", "limit": 50}, many_invoices, _ctx()
+    )
+    assert "60 documents contain all of these words" in cut.text.splitlines()[0]
+
+    whole = tools.execute("search_documents", {"query": "smith"}, many_invoices, _ctx())
+    assert whole.text.splitlines()[0] == "Found 1 result(s) for 'smith'"
+
+
+@pytest.mark.parametrize("contains", ['"', "a", "-- !", "AND OR"])
+def test_a_list_by_content_without_usable_words_is_empty(many_invoices, contains):
+    result = tools.execute("list_documents", {"contains": contains}, many_invoices, _ctx())
+    assert not result.is_error
+    assert result.text.startswith("No documents found")

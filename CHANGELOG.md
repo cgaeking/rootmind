@@ -4,6 +4,10 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+### Added
+
+- MCP and chat: `list_documents` lists every document that contains given words (`contains`), says how many there are and continues a long list with `offset`. `search_documents` says when more documents contain the words than it shows. Questions that need every document, such as the sum of all invoices of a customer, no longer stop at the first hits without saying so ([#198](https://github.com/cgaeking/rootmind/issues/198)).
+
 ## [2.15.0] - 2026-12-27
 
 ### Added

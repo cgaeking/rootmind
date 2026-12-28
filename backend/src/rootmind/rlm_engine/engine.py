@@ -134,7 +134,12 @@ How to work:
    few lines above a number. When a hit lists a "Position", call exactly the suggested
    read_document window to see the full context BEFORE you interpret or discard a number.
 4. If you need more context and have no position, read the document with read_document.
-5. For large documents (more than 50,000 characters) read targeted windows around known hits
+5. When the question needs every matching document (a sum over all invoices of a customer, all
+   letters of a sender, "how many", "never miss one"), a search is not enough: it shows only the
+   best hits. Use list_documents with `contains` and follow `offset` until the list is complete.
+   Say in the answer how many documents matched and how many of them you read, and never call a
+   sum or a history complete when you did not read them all.
+6. For large documents (more than 50,000 characters) read targeted windows around known hits
    instead of paging through unrelated parts.
 
 Rules:
