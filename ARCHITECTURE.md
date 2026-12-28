@@ -895,7 +895,7 @@ sequenceDiagram
         E->>L: rewrite as a standalone question (no tools)
         L-->>E: standalone question
     end
-    loop at most 10 model calls
+    loop at most 10 model calls (configurable)
         E->>L: system prompt, messages, tool schemas
         L-->>E: tool calls, or a final answer (ends the loop)
         E->>T: execute(name, args, per-query context)
@@ -952,10 +952,11 @@ receives.
 
 | Guardrail | Value | Where |
 |---|---|---|
-| Model calls that may use tools | 10 (`DEFAULT_MAX_ITERATIONS`) | `engine.py` |
+| Model calls that may use tools | `llm.max_iterations`, default 10, at most 100 | `config.py`, `engine.py` |
 | After the cap | One more call with tools declared but disabled (`tool_choice` none) and a prompt to answer from what was found; if that fails, a fixed message | `engine.py` |
 | Tool calls per model turn | 8 (`MAX_TOOL_CALLS_PER_TURN`); further calls in the same turn get an error result and do not run | `engine.py` |
-| Tool output per question | 200,000 characters (`MAX_TOOL_RESULT_CHARS`); after that, tool calls get an error result asking the model to answer | `engine.py` |
+| Tool output per question | `llm.max_tool_result_chars`, default 200,000 characters, at most 2,000,000; after that, tool calls get an error result asking the model to answer | `config.py`, `engine.py` |
+| Model context full | When the provider rejects a request as too long, the last turn's tool results are replaced with a short note and the model answers from the earlier ones, without tools. Ollama reports no such error: it cuts the conversation itself | `engine.py` |
 | Timeout per LLM request | `llm.timeout_seconds`, default 120 s, passed to the SDK client with 1 retry (`LLM_MAX_RETRIES`); timeouts become `LLMTimeoutError` (REST: 504), other provider errors `LLMProviderError` (502) with a short message | `engine.py`, `api/routes.py` |
 | Missing API key | `LLMConfigError` before any call (REST: 400) | `engine.py` |
 | Blocking calls | LLM and SQLite calls run in worker threads (`asyncio.to_thread`), so one long question does not block the API | `engine.py` |
@@ -969,9 +970,11 @@ receives.
 | Injection framing | Document text is wrapped in `<document>` and `<snippet>` tags; tag-like text inside (any letter case, opening or closing) is escaped, file names in result headers are kept to one line without tags, and the system prompt says to treat it as data | `tools.py`, `engine.py` |
 
 There is no overall time budget per question. In the worst case, a question
-makes 12 sequential LLM calls (condense, 10 loop calls, fallback), each of
-which can take `timeout_seconds` x 2 (one retry). The desktop app gives up
-after 15 minutes.
+makes `llm.max_iterations` + 2 sequential LLM calls (condense, loop calls,
+fallback; 12 by default), each of which can take `timeout_seconds` x 2 (one
+retry). The desktop app follows the question as a stream and gives up only
+after 2 minutes without any sign of life; `rootmind ask` waits at
+most 10 minutes.
 
 **Tool errors.** `tools.execute` never raises. Unknown tools, invalid
 arguments and exceptions inside the repository become error results, and the
@@ -1115,7 +1118,8 @@ read the text of everything indexed.
 each field. Sections:
 
 - `llm`: `provider` (`anthropic`, `openai` or `xai`), `model`,
-  `timeout_seconds`, and optionally `api_keys` per provider. Keys saved through
+  `timeout_seconds`, `max_iterations` and `max_tool_result_chars` (see
+  Guardrails), and optionally `api_keys` per provider. Keys saved through
   the desktop app are stored here in plain text.
 - `database.path`: relative paths resolve against `RLM_HOME` or the working
   directory.
@@ -1199,7 +1203,8 @@ How the API is protected, and what remains open, is described in
 
 - **REST client.** The React app (`desktop/src/`) calls the backend through a
   small typed client (`src/api/client.ts`, `src/api/rlm.ts`, `src/types/`)
-  with a 15-second default timeout per request and 15 minutes for questions.
+  with a 15-second default timeout per request; questions are streamed and
+  time out only after 2 minutes of silence.
   It sends `Authorization: Bearer` only when it has a token, and never to
   `GET /health` and `GET /`, which the connectivity check calls before it
   knows who answers. The CSP only allows `localhost` and `127.0.0.1`.

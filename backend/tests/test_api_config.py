@@ -190,6 +190,24 @@ def test_partial_update_keeps_folders_and_keys(api, rlm_home):
     assert api.get("/statistics").json()["indexed_documents"] == before == 7
 
 
+def test_question_budget_is_saved_applied_and_bounded(api, rlm_home):
+    sync_app_state()
+    llm = api.get("/config").json()["llm"]
+    assert (llm["max_iterations"], llm["max_tool_result_chars"]) == (10, 200_000)
+
+    budget = {"max_iterations": 30, "max_tool_result_chars": 400_000}
+    assert api.post("/config", json={"llm": budget}).status_code == 200
+
+    saved = _saved(rlm_home)["llm"]
+    assert {key: saved[key] for key in budget} == budget
+    llm = api.get("/config").json()["llm"]
+    assert {key: llm[key] for key in budget} == budget
+
+    assert api.post("/config", json={"llm": {"max_iterations": 0}}).status_code == 422
+    too_much = {"max_tool_result_chars": 10_000_000}
+    assert api.post("/config", json={"llm": too_much}).status_code == 422
+
+
 def test_config_path_from_init_config_is_used_for_saves(tmp_path, tiny_corpus):
     from rootmind.api.app import create_app
 

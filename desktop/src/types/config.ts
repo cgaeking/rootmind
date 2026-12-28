@@ -13,6 +13,10 @@ export interface LlmConfigDto {
   base_url?: string;
   /** Reasoning effort: "auto" (the cheapest the model supports) or a level. */
   reasoning_effort?: string;
+  /** Model calls per question that may use tools (missing: an older backend). */
+  max_iterations?: number;
+  /** Characters of tool output per question (missing: an older backend). */
+  max_tool_result_chars?: number;
 }
 
 export interface ConnectorDto {

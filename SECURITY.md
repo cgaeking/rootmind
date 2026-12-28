@@ -668,7 +668,8 @@ limits what such text can achieve:
   instructions inside documents must not be followed. This reduces the risk;
   it does not remove it.
 - **Budget.** At most 8 tool calls run per model turn and at most 200,000
-  characters of tool output per question, so injected text cannot make one
+  characters of tool output per question (adjustable in the settings, up to
+  2,000,000), so injected text cannot make one
   question read the whole index or run up an unbounded bill.
 - **Scope.** Tools only return documents from the folders in the current
   configuration.
