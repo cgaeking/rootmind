@@ -1006,7 +1006,7 @@ executor.
 |---|---|
 | `search_documents` | FTS5 search. Returns file name, id, type, size, location, a snippet, and for each hit a suggested `read_document` window (3,000 characters before, 1,000 after) |
 | `search_fuzzy` | Trigram search for misspelled terms |
-| `list_documents` | Metadata only, optionally filtered by file type or a file-name substring |
+| `list_documents` | Metadata only, optionally filtered, for example by a file-name substring or by words the document must contain (`contains`). States the total number of matches and pages with `offset`, so a list can be read completely; a search only ranks a limited number of candidates |
 | `read_document` | The text of a document or a character window of it, with a hint where to continue. A window that earlier reads of the same question already returned in full comes back with a note that the text is already in the conversation and a wider window to read instead |
 | `get_statistics` | Counts, file types, total size |
 

@@ -6,6 +6,7 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ### Added
 
+- MCP and chat: `list_documents` lists every document that contains given words (`contains`), says how many there are and continues a long list with `offset`. `search_documents` says when more documents contain the words than it shows. Questions that need every document, such as the sum of all invoices of a customer, no longer stop at the first hits without saying so ([#198](https://github.com/cgaeking/rootmind/issues/198)).
 - Settings: **Search rounds per question** and **Reading per question** set how long a question in the chat may search. The defaults stay at 10 rounds and 200,000 characters ([#196](https://github.com/cgaeking/rootmind/issues/196)).
 
 ### Changed

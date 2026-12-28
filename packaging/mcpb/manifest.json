@@ -37,7 +37,7 @@
     },
     {
       "name": "list_documents",
-      "description": "List indexed documents with metadata, optionally filtered by file type, name, folder or modification date."
+      "description": "List indexed documents with metadata, optionally filtered by file type, name, words in the text, folder or modification date."
     },
     {
       "name": "read_document",

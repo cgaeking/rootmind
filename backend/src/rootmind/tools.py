@@ -174,7 +174,8 @@ TOOLS: list[dict[str, Any]] = [
             "question names one. Returns up to `limit` hits, each with file name, ID, folder, "
             "type, modification date, location "
             "(page/slide/sheet) when known, a snippet and a suggested read_document window. "
-            "There is no paging: for more hits raise `limit` or narrow the filters. With no "
+            "It shows the best hits, not every one, and says how many documents contain all "
+            "the words; list_documents with `contains` lists those completely. With no "
             "match it says so; then search again with other words, or use search_fuzzy."
         ),
         "input_schema": {
@@ -247,15 +248,17 @@ TOOLS: list[dict[str, Any]] = [
             "List indexed documents with their metadata, without content, most recently "
             "modified first. Use it to see what exists, to find a file by name, or to list "
             "the files of one type, folder or period (e.g. all PDFs modified in October) or the "
-            "e-mails from or to someone. To "
-            "find documents by what they contain, use search_documents instead. "
+            "e-mails from or to someone. With `contains` it lists EVERY document that has all of "
+            "the given words, for questions where none may be missing (all invoices of a "
+            "customer, all letters of a sender); to find the best matches for a question, use "
+            "search_documents instead. "
             + _SCOPE
             + "All parameters are optional: `search_filename` matches part of the file name "
-            "(case-insensitive), `file_type`, `folder`, `modified_after`/`modified_before` and "
+            "(case-insensitive), `contains` words in the text or name, `file_type`, `folder`, `modified_after`/`modified_before` and "
             "`sender`/`recipient` filter, `limit` caps the list. Returns per document: name, "
             "ID, folder, type, "
-            "file size, text length and modification date. There is no paging: when the "
-            "list is cut at `limit`, narrow the filters or raise `limit`."
+            "file size, text length and modification date, and the total number of matching "
+            "documents. When there are more, the result says which `offset` continues."
         ),
         "input_schema": {
             "type": "object",
@@ -267,6 +270,18 @@ TOOLS: list[dict[str, Any]] = [
                         "Optional: part of the file name, case-insensitive "
                         "(e.g. 'invoice' finds 'Invoice-2026.pdf')."
                     ),
+                },
+                "contains": {
+                    "type": "string",
+                    "description": (
+                        "Optional: words that must all occur in the text or file name; also "
+                        "matches longer words that start with them (e.g. 'Miller invoice')."
+                    ),
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "Optional: skip this many documents, to continue a list.",
+                    "default": 0,
                 },
                 "limit": {
                     "type": "integer",
@@ -736,22 +751,26 @@ def _search_documents(repo: DocumentRepository, args: dict, ctx: ToolContext) ->
         _int_arg(args, "limit", SEARCH_LIMIT_DEFAULT), SEARCH_LIMIT_MIN, SEARCH_LIMIT_MAX
     )
 
-    results = repo.search_fulltext(
-        query=query,
-        limit=limit,
-        file_type=file_type,
-        connector_names=scope,
-        modified_after=after,
-        modified_before=before,
-        doc_ids=_mail_filter(repo, args, scope),
-    )
+    filters: dict[str, Any] = {
+        "file_type": file_type,
+        "connector_names": scope,
+        "modified_after": after,
+        "modified_before": before,
+        "doc_ids": _mail_filter(repo, args, scope),
+    }
+    results = repo.search_fulltext(query=query, limit=limit, **filters)
     ctx.referenced.extend(_reference(r) for r in results)
 
     if not results:
         return ToolResult(f"No results for '{query}'{_filter_note(args)}.")
-    return ToolResult(
-        _format_hits(results, f"Found {len(results)} result(s) for '{query}'", fuzzy=False, ctx=ctx)
-    )
+    header = f"Found {len(results)} result(s) for '{query}'"
+    total = repo.count_listed(contains=query, **filters)
+    if total > len(results):
+        header = (
+            f"The best {len(results)} result(s) for '{query}'. {total:,} documents contain all "
+            "of these words; list_documents with these words as `contains` lists every one."
+        )
+    return ToolResult(_format_hits(results, header, fuzzy=False, ctx=ctx))
 
 
 def _search_fuzzy(repo: DocumentRepository, args: dict, ctx: ToolContext) -> ToolResult:
@@ -799,25 +818,37 @@ def _list_documents(repo: DocumentRepository, args: dict, ctx: ToolContext) -> T
     scope = _scope(args, ctx)
     after, before = _date_range(args)
     limit = _clamp(_int_arg(args, "limit", LIST_LIMIT_DEFAULT), LIST_LIMIT_MIN, LIST_LIMIT_MAX)
+    offset = max(0, _int_arg(args, "offset", 0) or 0)
+    contains = _str_arg(args, "contains")
 
-    docs = repo.list_documents(
-        file_type=file_type,
-        search_filename=search_filename,
-        limit=limit,
-        connector_names=scope,
-        modified_after=after,
-        modified_before=before,
-        doc_ids=_mail_filter(repo, args, scope),
-    )
+    filters: dict[str, Any] = {
+        "file_type": file_type,
+        "search_filename": search_filename,
+        "connector_names": scope,
+        "modified_after": after,
+        "modified_before": before,
+        "doc_ids": _mail_filter(repo, args, scope),
+        "contains": contains,
+    }
+    total = repo.count_listed(**filters)
+    docs = repo.list_documents(limit=limit, offset=offset, **filters)
     # Only count as sources when the list was filtered (a targeted lookup),
     # not a full unfiltered dump of the whole index.
-    if search_filename or _filter_note(args):
+    if search_filename or contains or _filter_note(args):
         ctx.referenced.extend({"doc_id": d["doc_id"], "page": None, "position": None} for d in docs)
 
     if not docs:
+        if total:
+            return ToolResult(f"No more documents: {total:,} in total, offset {offset:,}.")
         return ToolResult(f"No documents found{_filter_note(args)}.")
 
-    lines = [f"Documents: {len(docs)} found", ""]
+    end = offset + len(docs)
+    header = f"Documents: {total:,} found"
+    if len(docs) < total:
+        header += f", this list shows {offset + 1:,}-{end:,}"
+        if end < total:
+            header += f". Not complete: continue with offset={end}"
+    lines = [header, ""]
     for doc in docs:
         size_kb = (doc["size_bytes"] or 0) / 1024
         content_k = (doc["content_length"] or 0) / 1000
