@@ -14,10 +14,16 @@ from pydantic import BaseModel, Field, StringConstraints
 from .. import __version__
 from ..access import UNRESTRICTED, FolderAccess, FolderNotAllowed
 from ..config import (
+    DEFAULT_MAX_ITERATIONS,
     DEFAULT_MCP_TOKEN_NAME,
     DEFAULT_MODEL,
+    DEFAULT_TOOL_RESULT_CHARS,
     MAIL_TYPE,
+    MAX_ITERATIONS,
+    MAX_TOOL_RESULT_CHARS,
     MCP_TOKEN_NAME,
+    MIN_ITERATIONS,
+    MIN_TOOL_RESULT_CHARS,
     OLLAMA_DEFAULT_BASE_URL,
     LlmProvider,
     ReasoningEffort,
@@ -44,7 +50,6 @@ from ..remote_access import (
     sdk_info,
 )
 from ..rlm_engine.engine import (
-    DEFAULT_MAX_ITERATIONS,
     LLMConfigError,
     LLMProviderError,
     LLMTimeoutError,
@@ -185,6 +190,18 @@ class LlmConfigBody(BaseModel):
     api_keys: dict[str, str] = Field(default_factory=dict)
     base_url: str = OLLAMA_DEFAULT_BASE_URL
     reasoning_effort: ReasoningEffort = "auto"
+    max_iterations: int = Field(
+        DEFAULT_MAX_ITERATIONS,
+        ge=MIN_ITERATIONS,
+        le=MAX_ITERATIONS,
+        description="Model calls per question that may use tools",
+    )
+    max_tool_result_chars: int = Field(
+        DEFAULT_TOOL_RESULT_CHARS,
+        ge=MIN_TOOL_RESULT_CHARS,
+        le=MAX_TOOL_RESULT_CHARS,
+        description="Characters of tool output per question",
+    )
 
 
 class ConnectorBody(BaseModel):
@@ -771,7 +788,7 @@ def create_router(app_state: Any) -> APIRouter:
             return engine.query(request.question, history=history, tracer=tracer)
 
         start = {
-            "max_iterations": DEFAULT_MAX_ITERATIONS,
+            "max_iterations": engine.config.llm.max_iterations,
             "provider": engine.config.llm.provider,
             "model": engine.config.llm.model,
         }
@@ -807,6 +824,8 @@ def create_router(app_state: Any) -> APIRouter:
                 api_keys={k: mask_secret(v) for k, v in cfg.llm.api_keys.items() if v},
                 base_url=cfg.llm.base_url,
                 reasoning_effort=cfg.llm.reasoning_effort,
+                max_iterations=cfg.llm.max_iterations,
+                max_tool_result_chars=cfg.llm.max_tool_result_chars,
             ),
             connectors=[
                 ConnectorBody(

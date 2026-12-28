@@ -9,11 +9,13 @@ loop::
 
 Guardrails:
 
-- an iteration cap; when it is hit, one last call with ``tool_choice=none``
+- an iteration cap (``llm.max_iterations``); when it is hit, one last call with ``tool_choice=none``
   asks the model to answer from what it already found
 - at most :data:`MAX_TOOL_CALLS_PER_TURN` tool calls run per model turn, and
-  tool results of one question are capped at :data:`MAX_TOOL_RESULT_CHARS`
+  tool results of one question are capped at ``llm.max_tool_result_chars``
   in total; calls beyond either limit get an error result instead of running
+- when the results no longer fit the model's context, the last ones are taken
+  back and the model answers from the earlier ones
 - every LLM call runs in a worker thread with ``llm.timeout_seconds`` and
   :data:`LLM_MAX_RETRIES` SDK retries; timeouts surface as
   :class:`LLMTimeoutError`, other provider failures as :class:`LLMProviderError`
@@ -41,6 +43,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import tools
+from ..config import (
+    DEFAULT_MAX_ITERATIONS as DEFAULT_MAX_ITERATIONS,  # re-exported for the evals
+)
 from ..config import EFFORT_ORDER, OLLAMA_DEFAULT_BASE_URL, AppConfig, mail_kind
 from ..database.repository import DocumentRepository
 from ..tools import ToolContext
@@ -57,7 +62,6 @@ XAI_BASE_URL = "https://api.x.ai/v1"
 # Providers that speak OpenAI Chat Completions and share `_loop_openai`.
 OPENAI_COMPATIBLE = ("openai", "xai", "ollama")
 
-DEFAULT_MAX_ITERATIONS = 10
 # Output token caps. Thinking tokens of reasoning models count against them,
 # so the cheap calls (condense, title) get room beyond their short visible
 # output. 16,000 keeps non-streaming responses well inside the SDK timeouts.
@@ -69,10 +73,10 @@ MAX_SOURCES = 30
 # SDK retries per LLM call (the SDK default is 2). Worst case per call:
 # timeout_seconds x (LLM_MAX_RETRIES + 1).
 LLM_MAX_RETRIES = 1
-# Tool budget per question. A prompt-injected document or a confused model
-# cannot make one question read the whole index.
+# Together with llm.max_iterations and llm.max_tool_result_chars, the tool budget
+# per question. A prompt-injected document or a confused model cannot make one
+# question read the whole index.
 MAX_TOOL_CALLS_PER_TURN = 8
-MAX_TOOL_RESULT_CHARS = 200_000
 # Each history turn is cut to this length for the condense step.
 MAX_HISTORY_TURN_CHARS = 2_000
 
@@ -82,6 +86,11 @@ SEARCH_FIRST_PROMPT = (
 )
 # The question of the model check (KnowledgeBaseEngine.check_model).
 CHECK_QUESTION = "This is a connection check. Search the documents for the word test."
+# Stands in for tool results that no longer fit the model's context.
+CONTEXT_FULL_RESULT = (
+    "Error: not shown, there is no room left for this result. Answer from the earlier results "
+    "and say that not everything found could be read."
+)
 GENERIC_FAILURE_ANSWER = (
     "The request could not be completed (maximum number of tool iterations reached)."
 )
@@ -188,6 +197,10 @@ class LLMProviderError(Exception):
     """
 
 
+class LLMContextError(LLMProviderError):
+    """The request is longer than the model's context window."""
+
+
 class LLMConfigError(Exception):
     """The LLM is not configured well enough to make a call (for example, no API key)."""
 
@@ -256,10 +269,19 @@ def provider_error(
         # context that is too long): the provider says why.
         detail = _provider_detail(exc)
         hint = f": {detail}" if detail else ""
+        if _CONTEXT_FULL_RE.search(str(exc)):
+            return LLMContextError(f"The LLM provider ({provider}) returned HTTP {status}{hint}")
     else:
         hint = ""
     return LLMProviderError(f"The LLM provider ({provider}) returned HTTP {status}{hint}")
 
+
+# How Anthropic, OpenAI and xAI say that a request exceeds the context window.
+_CONTEXT_FULL_RE = re.compile(
+    r"prompt is too long|exceed context limit|context_length_exceeded|"
+    r"maximum context length|maximum prompt length|exceeds the context window",
+    re.IGNORECASE,
+)
 
 # The provider's reason in a user-facing error is cut to this length.
 MAX_PROVIDER_DETAIL_CHARS = 300
@@ -618,11 +640,44 @@ class _Usage:
     tokens: int = 0
     stop_reasons: list[str] = field(default_factory=list)
     tool_chars: int = 0
+    # How many references and read windows there were before the last tool turn.
+    turn_start: tuple[int, int] = (0, 0)
     trace: "QuestionTrace | None" = None
 
     def record(self, tokens: int, stop_reason: str | None) -> None:
         self.tokens += tokens
         self.stop_reasons.append(stop_reason or "unknown")
+
+
+def _drop_last_results(messages: list[dict[str, Any]], ctx: ToolContext, usage: _Usage) -> bool:
+    """Take back the last turn's tool results, which no longer fit the model's context.
+
+    Every call keeps a (short) result, as the provider expects, and the
+    documents only seen there no longer count as sources. False when the
+    conversation does not end with tool results.
+    """
+    dropped = False
+    for message in reversed(messages):
+        content = message["content"]
+        if message["role"] == "tool":
+            message["content"] = CONTEXT_FULL_RESULT
+            dropped = True
+        elif message["role"] == "user" and isinstance(content, list):
+            for block in content:
+                if block["type"] == "tool_result":
+                    block["content"] = CONTEXT_FULL_RESULT
+                    dropped = True
+            break
+        elif message["role"] != "user" or dropped:
+            break
+    if dropped:
+        logger.warning("The tool results exceed the model's context; dropped the last ones")
+        referenced, read_windows = usage.turn_start
+        del ctx.referenced[referenced:]
+        del ctx.read_windows[read_windows:]
+        if usage.trace is not None:
+            usage.trace.event("context_full")
+    return dropped
 
 
 def _append_user_text(messages: list[dict[str, Any]], text: str) -> None:
@@ -981,6 +1036,8 @@ class KnowledgeBaseEngine:
         Every call gets a result, in order: the provider expects one per call.
         Calls beyond a limit are not run; their error result tells the model why.
         """
+        max_chars = self.config.llm.max_tool_result_chars
+        usage.turn_start = (len(ctx.referenced), len(ctx.read_windows))
         results = []
         for index, (name, raw_args) in enumerate(calls):
             span = (
@@ -997,11 +1054,11 @@ class KnowledgeBaseEngine:
                     "executed per turn; make fewer, more targeted calls.",
                     is_error=True,
                 )
-            elif usage.tool_chars >= MAX_TOOL_RESULT_CHARS:
+            elif usage.tool_chars >= max_chars:
                 skipped = "per-question result limit"
                 result = tools.ToolResult(
                     f"Error: not run. The tool results of this question reached the limit of "
-                    f"{MAX_TOOL_RESULT_CHARS:,} characters; answer from what you have found.",
+                    f"{max_chars:,} characters; answer from what you have found.",
                     is_error=True,
                 )
             else:
@@ -1108,7 +1165,7 @@ class KnowledgeBaseEngine:
     async def query(
         self,
         question: str,
-        max_iterations: int = DEFAULT_MAX_ITERATIONS,
+        max_iterations: int | None = None,
         history: list[dict[str, str]] | None = None,
         trace_tags: dict[str, Any] | None = None,
         tracer: "Tracer | None" = None,
@@ -1117,7 +1174,8 @@ class KnowledgeBaseEngine:
 
         Args:
             question: The user's question.
-            max_iterations: Maximum number of LLM calls that may request tools.
+            max_iterations: Maximum number of LLM calls that may request tools
+                (default: ``llm.max_iterations``).
             history: Optional recent conversation turns (``{"role", "text"}``),
                 used only to condense ``question`` into a standalone question
                 before the loop runs (see :meth:`condense_question`).
@@ -1138,6 +1196,8 @@ class KnowledgeBaseEngine:
         """
         client = self._get_client()
         provider = self.config.llm.provider
+        if max_iterations is None:
+            max_iterations = self.config.llm.max_iterations
 
         usage = _Usage()
         tracer = tracer if tracer is not None else self._tracer
@@ -1223,6 +1283,15 @@ class KnowledgeBaseEngine:
 
     # --- provider loops ---------------------------------------------------------
 
+    async def _final_call(self, ctx: ToolContext, usage: _Usage, fn, /, *args, **kwargs):
+        """The tool-less last call, without the last results if they do not fit the context."""
+        try:
+            return await self._call_model(usage, "fallback", None, fn, *args, **kwargs)
+        except LLMContextError:
+            if not _drop_last_results(kwargs["messages"], ctx, usage):
+                raise
+            return await self._call_model(usage, "fallback", None, fn, *args, **kwargs)
+
     async def _loop_anthropic(
         self, client, question: str, ctx: ToolContext, max_iterations: int, usage: _Usage
     ) -> str:
@@ -1232,6 +1301,7 @@ class KnowledgeBaseEngine:
         nudged = False
         empty_retried = False
         ended_empty = False
+        context_full = False
 
         for iteration in range(max_iterations):
             logger.info(f"Agent iteration {iteration + 1}")
@@ -1259,15 +1329,21 @@ class KnowledgeBaseEngine:
                 # is called without one (_anthropic_create); the search-first
                 # rule is then enforced by the retry below.
                 call_kwargs["tool_choice"] = {"type": "any"}
-            response = await self._call_model(
-                usage,
-                "loop",
-                iteration + 1,
-                _anthropic_create,
-                client,
-                _quirks=quirks,
-                **call_kwargs,
-            )
+            try:
+                response = await self._call_model(
+                    usage,
+                    "loop",
+                    iteration + 1,
+                    _anthropic_create,
+                    client,
+                    _quirks=quirks,
+                    **call_kwargs,
+                )
+            except LLMContextError:
+                if not _drop_last_results(messages, ctx, usage):
+                    raise
+                context_full = True
+                break  # the final call below answers from the earlier results
             usage.record(_anthropic_tokens(response), response.stop_reason)
             forced = iteration == 0 and not quirks.get("no_forced_tool")
 
@@ -1345,14 +1421,13 @@ class KnowledgeBaseEngine:
         # to answer from what was already found instead of a generic failure.
         # It also serves as the retry for an empty answer in the last iteration.
         answer = EMPTY_ANSWER_FALLBACK if ended_empty else GENERIC_FAILURE_ANSWER
-        if usage.trace is not None:
+        if usage.trace is not None and not context_full:
             usage.trace.event("iteration_limit", iterations=max_iterations, ended_empty=ended_empty)
         try:
             _append_user_text(messages, ITERATION_LIMIT_PROMPT)
-            final = await self._call_model(
+            final = await self._final_call(
+                ctx,
                 usage,
-                "fallback",
-                None,
                 client.messages.create,
                 model=model,
                 max_tokens=FALLBACK_MAX_TOKENS,
@@ -1379,6 +1454,7 @@ class KnowledgeBaseEngine:
         nudged = False
         empty_retried = False
         ended_empty = False
+        context_full = False
         openai_tools = tools.openai_tools()
         # Chat Completions has no separate system parameter (unlike Anthropic's
         # `system=`), so the prompt goes in as a regular message.
@@ -1407,15 +1483,21 @@ class KnowledgeBaseEngine:
                 # is enforced by the retry below.
                 if provider != "ollama":
                     call_kwargs["tool_choice"] = "required"
-            response = await self._call_model(
-                usage,
-                "loop",
-                iteration + 1,
-                _openai_chat_create,
-                client,
-                _quirks=quirks,
-                **call_kwargs,
-            )
+            try:
+                response = await self._call_model(
+                    usage,
+                    "loop",
+                    iteration + 1,
+                    _openai_chat_create,
+                    client,
+                    _quirks=quirks,
+                    **call_kwargs,
+                )
+            except LLMContextError:
+                if not _drop_last_results(messages, ctx, usage):
+                    raise
+                context_full = True
+                break  # the final call below answers from the earlier results
             choice = response.choices[0]
             finish_reason = getattr(choice, "finish_reason", None)
             usage.record(_openai_tokens(response), finish_reason)
@@ -1490,14 +1572,13 @@ class KnowledgeBaseEngine:
                 messages.append({"role": "tool", "tool_call_id": tc.id, "content": result.text})
 
         answer = EMPTY_ANSWER_FALLBACK if ended_empty else GENERIC_FAILURE_ANSWER
-        if usage.trace is not None:
+        if usage.trace is not None and not context_full:
             usage.trace.event("iteration_limit", iterations=max_iterations, ended_empty=ended_empty)
         try:
             messages.append({"role": "user", "content": ITERATION_LIMIT_PROMPT})
-            final = await self._call_model(
+            final = await self._final_call(
+                ctx,
                 usage,
-                "fallback",
-                None,
                 _openai_chat_create,
                 client,
                 _quirks=model_quirks(provider, model),

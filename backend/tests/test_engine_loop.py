@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 
+import anthropic
 import httpx
 import pytest
 from fakes import FakeAnthropic, anthropic_response, text, tool_use
@@ -13,6 +14,7 @@ from helpers import SDK_TEST_KEY, doc_id, make_engine
 from rootmind import tools
 from rootmind.rlm_engine import engine as engine_module
 from rootmind.rlm_engine.engine import (
+    CONTEXT_FULL_RESULT,
     EMPTY_ANSWER_FALLBACK,
     EMPTY_ANSWER_PROMPT,
     GENERIC_FAILURE_ANSWER,
@@ -462,7 +464,7 @@ async def test_tool_calls_per_turn_are_capped(app_config, indexed_repo):
 
 
 async def test_tool_results_per_question_are_capped(app_config, indexed_repo, monkeypatch):
-    monkeypatch.setattr(engine_module, "MAX_TOOL_RESULT_CHARS", 1_000)
+    app_config.llm.max_tool_result_chars = 1_000
     handbook = doc_id(indexed_repo, "handbook.txt")
     reads = [
         anthropic_response(tool_use(f"r{i}", "read_document", {"doc_id": handbook}))
@@ -482,6 +484,57 @@ async def test_tool_results_per_question_are_capped(app_config, indexed_repo, mo
     assert first["content"] == big
     assert second["is_error"] is True
     assert "reached the limit of 1,000 characters" in second["content"]
+
+
+async def test_the_iteration_cap_comes_from_the_config(app_config, indexed_repo):
+    app_config.llm.max_iterations = 12
+    looping = [anthropic_response(tool_use(f"t{i}", "get_statistics", {})) for i in range(12)]
+    fake = FakeAnthropic([*looping, anthropic_response(text("done"))])
+
+    result = await make_engine(app_config, indexed_repo, fake).query("q")
+
+    assert len(fake.calls) == 13  # 12 with tools, then the final one
+    assert fake.calls[-1]["tool_choice"] == {"type": "none"}
+    assert result["answer"] == "done"
+
+
+def _context_error():
+    message = "prompt is too long: 210000 tokens > 200000 maximum"
+    return anthropic.BadRequestError(
+        message,
+        response=httpx.Response(400, request=httpx.Request("POST", "http://127.0.0.1:9")),
+        body={"error": {"type": "invalid_request_error", "message": message}},
+    )
+
+
+@pytest.mark.parametrize("max_iterations", [5, 2])  # in the loop, and in the final call
+async def test_results_beyond_the_context_are_taken_back(app_config, indexed_repo, max_iterations):
+    invoice, handbook = doc_id(indexed_repo, "invoice.pdf"), doc_id(indexed_repo, "handbook.txt")
+    fake = FakeAnthropic(
+        [
+            anthropic_response(tool_use("t1", "read_document", {"doc_id": invoice})),
+            anthropic_response(tool_use("t2", "read_document", {"doc_id": handbook})),
+            _context_error(),
+            anthropic_response(text("From the invoice.")),
+        ]
+    )
+
+    result = await make_engine(app_config, indexed_repo, fake).query(
+        "q", max_iterations=max_iterations
+    )
+
+    messages = fake.calls[-1]["messages"]
+    assert fake.calls[-1]["tool_choice"] == {"type": "none"}
+    assert messages[2]["content"][0]["content"] != CONTEXT_FULL_RESULT  # the first read stays
+    assert messages[4]["content"][0]["content"] == CONTEXT_FULL_RESULT
+    assert result["answer"] == "From the invoice."
+    assert [s["file_name"] for s in result["sources"]] == ["invoice.pdf"]
+
+
+async def test_a_question_beyond_the_context_is_an_error(app_config, indexed_repo):
+    fake = FakeAnthropic([_context_error()])
+    with pytest.raises(LLMProviderError, match="prompt is too long"):
+        await make_engine(app_config, indexed_repo, fake).query("q")
 
 
 async def test_condense_uses_clipped_history_and_ignores_a_cut_off_rewrite(

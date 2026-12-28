@@ -292,6 +292,11 @@ export const labels = {
       xhigh: "Sehr hoch",
       max: "Maximal",
     },
+    roundsLabel: "Suchrunden pro Frage",
+    roundsHint: "Mehr Runden finden mehr, dauern aber länger und kosten mehr.",
+    readingLabel: "Lesemenge pro Frage",
+    readingAmount: (chars: number, pages: number) =>
+      `${chars.toLocaleString("de-DE")} Zeichen (rund ${pages} Seiten)`,
     modelChecking: "Modell wird geprüft …",
     modelOk: "Modell geprüft ✓",
     modelDropped: (from: string, to: string) =>
@@ -495,6 +500,7 @@ export const labels = {
       seconds: (s: number) => `${s.toLocaleString("de", { maximumFractionDigits: 1 })} s`,
       notes: {
         iteration_limit: "Höchstzahl an Schritten erreicht: antwortet mit dem Gefundenen",
+        context_full: "Mehr kann das Modell nicht aufnehmen: antwortet mit den früheren Ergebnissen",
         empty_answer_retry: "Leere Antwort: fragt das Modell noch einmal",
         empty_answer_fallback: "Das Modell hat wieder nicht geantwortet",
         search_nudge: "Ohne Suche geantwortet: bittet darum, zuerst zu suchen",

@@ -4,6 +4,14 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+### Added
+
+- Settings: **Search rounds per question** and **Reading per question** set how long a question in the chat may search. The defaults stay at 10 rounds and 200,000 characters ([#196](https://github.com/cgaeking/rootmind/issues/196)).
+
+### Changed
+
+- Chat: when the passages found no longer fit the model's context, it answers from the ones that did instead of ending with an error ([#196](https://github.com/cgaeking/rootmind/issues/196)).
+
 ## [2.15.0] - 2026-12-27
 
 ### Added

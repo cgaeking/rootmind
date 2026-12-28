@@ -64,8 +64,8 @@ export const search = (
     body: JSON.stringify({ query, ...opts }),
   });
 
-// A question runs the backend's bounded tool loop: up to 12 sequential LLM
-// calls (condense, 10 loop calls, a final answer), each with its own timeout.
+// A question runs the backend's bounded tool loop: by default up to 12
+// sequential LLM calls (condense, 10 loop calls, a final answer), each with its own timeout.
 // That can legitimately take minutes. Bound it at 15 min (long enough for the
 // whole loop, short enough that a hung backend still gives up), plus an
 // optional abort signal so the user can stop it early.

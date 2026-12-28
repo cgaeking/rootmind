@@ -292,6 +292,11 @@ export const labels = {
       xhigh: "Very high",
       max: "Maximum",
     },
+    roundsLabel: "Search rounds per question",
+    roundsHint: "More rounds find more, but take longer and cost more.",
+    readingLabel: "Reading per question",
+    readingAmount: (chars: number, pages: number) =>
+      `${chars.toLocaleString("en-US")} characters (about ${pages} pages)`,
     modelChecking: "Checking the model …",
     modelOk: "Model checked ✓",
     modelDropped: (from: string, to: string) =>
@@ -490,6 +495,7 @@ export const labels = {
       seconds: (s: number) => `${s.toLocaleString("en", { maximumFractionDigits: 1 })} s`,
       notes: {
         iteration_limit: "Step limit reached: answering from what was found",
+        context_full: "The model cannot take in more: answering from the earlier results",
         empty_answer_retry: "Empty reply: asking the model once more",
         empty_answer_fallback: "The model gave no answer again",
         search_nudge: "Answered without searching: asking it to search first",
