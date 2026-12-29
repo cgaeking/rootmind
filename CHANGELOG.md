@@ -4,6 +4,8 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-29
+
 ### Added
 
 - Chat: **Evaluate all** next to the question field reads every matching document one by one, for one question. Below the answer you get a table of all entries sorted by date, the totals calculated by the program, and what was not read or needs a check. Click an entry to open its document, or copy the table into a spreadsheet. It costs at least one model call per document ([#200](https://github.com/cgaeking/rootmind/issues/200)).

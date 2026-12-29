@@ -1769,7 +1769,7 @@ wheels = [
 
 [[package]]
 name = "rootmind-backend"
-version = "2.15.0"
+version = "2.16.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
