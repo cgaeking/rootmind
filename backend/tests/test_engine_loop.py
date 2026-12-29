@@ -488,13 +488,27 @@ async def test_tool_results_per_question_are_capped(app_config, indexed_repo, mo
 
 async def test_the_iteration_cap_comes_from_the_config(app_config, indexed_repo):
     app_config.llm.max_iterations = 12
-    looping = [anthropic_response(tool_use(f"t{i}", "get_statistics", {})) for i in range(12)]
+    looping = [
+        anthropic_response(tool_use(f"t{i}", "search_documents", {"query": f"word{i}"}))
+        for i in range(12)
+    ]
     fake = FakeAnthropic([*looping, anthropic_response(text("done"))])
 
     result = await make_engine(app_config, indexed_repo, fake).query("q")
 
     assert len(fake.calls) == 13  # 12 with tools, then the final one
     assert fake.calls[-1]["tool_choice"] == {"type": "none"}
+    assert result["answer"] == "done"
+
+
+async def test_a_model_that_only_repeats_itself_has_to_answer(app_config, indexed_repo):
+    app_config.llm.max_iterations = 1_000
+    repeats = [anthropic_response(tool_use(f"t{i}", "get_statistics", {})) for i in range(11)]
+    fake = FakeAnthropic([*repeats, anthropic_response(text("done"))])
+
+    result = await make_engine(app_config, indexed_repo, fake).query("q")
+
+    assert len(fake.calls) == 12  # the first call, 10 repeats, then the final one
     assert result["answer"] == "done"
 
 

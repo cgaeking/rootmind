@@ -668,13 +668,14 @@ limits what such text can achieve:
   system prompt tells the model that this content is data and that
   instructions inside documents must not be followed. This reduces the risk;
   it does not remove it.
-- **Budget.** At most 8 tool calls run per model turn and at most 200,000
-  characters of tool output per question (adjustable in the settings, up to
-  2,000,000), so injected text cannot make one
-  question read the whole index or run up an unbounded bill. **Evaluate all**
-  is outside this limit, so the model can only offer it, and it starts only
-  when you agree. It
-  reads at most 1,000 documents per evaluation, each in a call without tools.
+- **Budget.** At most 8 tool calls run per model turn, and by default at most
+  200,000 characters of tool output per question, so injected text cannot make
+  one question read the whole index or run up an unbounded bill. **Search
+  effort** in the settings raises this limit. On **Max** it is 10,000,000
+  characters, so in practice a question ends when the model answers, can take
+  in no more, or makes no progress for 10 turns. **Evaluate all** is outside
+  the limit, so the model can only offer it, and it starts only when you agree.
+  It reads at most 1,000 documents per evaluation, each in a call without tools.
 - **Scope.** Tools only return documents from the folders in the current
   configuration.
 - **Rendering in the desktop app.** Answers are rendered as Markdown without

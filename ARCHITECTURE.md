@@ -952,10 +952,11 @@ receives.
 
 | Guardrail | Value | Where |
 |---|---|---|
-| Model calls that may use tools | `llm.max_iterations`, default 10, at most 100 | `config.py`, `engine.py` |
+| Model calls that may use tools | `llm.max_iterations`, default 10, at most 1,000. The settings offer 10, 30 or the most (**Search effort**) | `config.py`, `engine.py` |
 | After the cap | One more call with tools declared but disabled (`tool_choice` none) and a prompt to answer from what was found; if that fails, a fixed message | `engine.py` |
 | Tool calls per model turn | 8 (`MAX_TOOL_CALLS_PER_TURN`); further calls in the same turn get an error result and do not run | `engine.py` |
-| Tool output per question | `llm.max_tool_result_chars`, default 200,000 characters, at most 2,000,000; after that, tool calls get an error result asking the model to answer | `config.py`, `engine.py` |
+| Tool output per question | `llm.max_tool_result_chars`, default 200,000 characters, at most 10,000,000 (more than models take in, so the context ends the search); after that, tool calls get an error result asking the model to answer | `config.py`, `engine.py` |
+| No progress | After 10 turns in a row (`MAX_IDLE_TURNS`) whose tool calls only failed or repeated earlier ones, the model has to answer | `engine.py` |
 | Model context full | When the provider rejects a request as too long, the last turn's tool results are replaced with a short note and the model answers from the earlier ones, without tools. Ollama reports no such error: it cuts the conversation itself | `engine.py` |
 | Timeout per LLM request | `llm.timeout_seconds`, default 120 s, passed to the SDK client with 1 retry (`LLM_MAX_RETRIES`); timeouts become `LLMTimeoutError` (REST: 504), other provider errors `LLMProviderError` (502) with a short message | `engine.py`, `api/routes.py` |
 | Missing API key | `LLMConfigError` before any call (REST: 400) | `engine.py` |

@@ -78,6 +78,9 @@ LLM_MAX_RETRIES = 1
 # per question. A prompt-injected document or a confused model cannot make one
 # question read the whole index.
 MAX_TOOL_CALLS_PER_TURN = 8
+# After this many turns in a row whose tool calls only failed or repeated earlier
+# ones, the model answers from what it has.
+MAX_IDLE_TURNS = 10
 # Each history turn is cut to this length for the condense step.
 MAX_HISTORY_TURN_CHARS = 2_000
 
@@ -646,6 +649,9 @@ class _Usage:
     tokens: int = 0
     stop_reasons: list[str] = field(default_factory=list)
     tool_chars: int = 0
+    # The tool calls that worked, and the turns in a row without a new one.
+    calls_seen: set[tuple[str, str]] = field(default_factory=set)
+    idle_turns: int = 0
     # How many references and read windows there were before the last tool turn.
     turn_start: tuple[int, int] = (0, 0)
     trace: "QuestionTrace | None" = None
@@ -1106,6 +1112,7 @@ class KnowledgeBaseEngine:
         Calls beyond a limit are not run; their error result tells the model why.
         """
         max_chars = self.config.llm.max_tool_result_chars
+        usage.idle_turns += 1
         usage.turn_start = (len(ctx.referenced), len(ctx.read_windows))
         results = []
         for index, (name, raw_args) in enumerate(calls):
@@ -1140,6 +1147,10 @@ class KnowledgeBaseEngine:
                     result = await self._run_tool(name, raw_args, ctx)
                 usage.tool_chars += len(result.text)
             results.append(result)
+            call = (name, json.dumps(raw_args, sort_keys=True, default=str))
+            if not result.is_error and call not in usage.calls_seen:
+                usage.calls_seen.add(call)
+                usage.idle_turns = 0
             if span is not None:
                 if skipped:
                     span.end(skipped=skipped, result_chars=0, is_error=True)
@@ -1504,6 +1515,8 @@ class KnowledgeBaseEngine:
                     item["is_error"] = True
                 tool_results.append(item)
             messages.append({"role": "user", "content": tool_results})
+            if usage.idle_turns >= MAX_IDLE_TURNS:
+                break
 
         # Iteration cap reached without a final answer. Ask once more, with
         # tools still declared (the history contains tool blocks) but disabled,
@@ -1659,6 +1672,8 @@ class KnowledgeBaseEngine:
                 # Chat Completions has no error flag on tool messages; error
                 # results start with "Error:" so the model can tell them apart.
                 messages.append({"role": "tool", "tool_call_id": tc.id, "content": result.text})
+            if usage.idle_turns >= MAX_IDLE_TURNS:
+                break
 
         answer = EMPTY_ANSWER_FALLBACK if ended_empty else GENERIC_FAILURE_ANSWER
         if usage.trace is not None and not context_full:

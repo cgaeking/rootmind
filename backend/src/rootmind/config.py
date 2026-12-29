@@ -107,12 +107,13 @@ EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 ReasoningEffort = Literal["auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"]
 
 # Budget of one question (see LLMConfig.max_iterations and max_tool_result_chars).
-# The upper bounds keep a question finite, also when a document tries to steer it.
-DEFAULT_MAX_ITERATIONS, MIN_ITERATIONS, MAX_ITERATIONS = 10, 1, 100
+# The upper bounds are what the settings call "Max". They lie beyond what a model
+# takes in, so its context ends the search, and only keep a question finite.
+DEFAULT_MAX_ITERATIONS, MIN_ITERATIONS, MAX_ITERATIONS = 10, 1, 1_000
 DEFAULT_TOOL_RESULT_CHARS, MIN_TOOL_RESULT_CHARS, MAX_TOOL_RESULT_CHARS = (
     200_000,
     10_000,
-    2_000_000,
+    10_000_000,
 )
 
 

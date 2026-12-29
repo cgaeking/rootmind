@@ -49,6 +49,39 @@ export function Field({
   );
 }
 
+/** A slider with a few named levels, for use in a Field. */
+export function Slider({
+  levels,
+  value,
+  onChange,
+}: {
+  levels: readonly string[];
+  /** Index into `levels`. */
+  value: number;
+  onChange: (level: number) => void;
+}) {
+  return (
+    <span className={styles.slider}>
+      <input
+        type="range"
+        min={0}
+        max={levels.length - 1}
+        step={1}
+        value={value}
+        aria-valuetext={levels[value]}
+        onChange={(e) => onChange(Number(e.currentTarget.value))}
+      />
+      <span className={styles.sliderLevels} aria-hidden="true">
+        {levels.map((level, i) => (
+          <span key={level} className={i === value ? styles.sliderCurrent : undefined}>
+            {level}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
 /** A checkbox with its label on the right and an optional hint below. */
 export function Toggle({
   label,

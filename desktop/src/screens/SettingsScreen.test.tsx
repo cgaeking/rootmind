@@ -409,41 +409,38 @@ describe("SettingsScreen question budget", () => {
     vi.mocked(rlm.getConfig).mockResolvedValue(config);
   }
 
-  it("shows both limits and saves the choice", async () => {
+  it.each([
+    ["1", { max_iterations: 30, max_tool_result_chars: 600_000 }],
+    ["2", { max_iterations: 1_000, max_tool_result_chars: 10_000_000 }],
+  ])("saves search effort %s", async (level, budget) => {
     serveBudget({ max_iterations: 10, max_tool_result_chars: 200_000 });
     render(<SettingsScreen />);
 
-    const rounds = (await screen.findByLabelText(/^Search rounds/)) as HTMLSelectElement;
-    const reading = screen.getByLabelText(/^Reading per question/) as HTMLSelectElement;
-    expect(rounds.value).toBe("10");
-    expect(reading.selectedOptions[0].textContent).toBe("200,000 characters (about 80 pages)");
+    const slider = (await screen.findByLabelText(/^Search effort/)) as HTMLInputElement;
+    expect(slider.value).toBe("0");
+    expect(slider.getAttribute("aria-valuetext")).toBe("Standard");
 
-    fireEvent.change(rounds, { target: { value: "30" } });
-    fireEvent.change(reading, { target: { value: "400000" } });
+    fireEvent.change(slider, { target: { value: level } });
+    expect(slider.value).toBe(level);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(rlm.saveConfig).toHaveBeenCalled());
-    expect(savedConfigs()[0].llm).toMatchObject({
-      max_iterations: 30,
-      max_tool_result_chars: 400_000,
-    });
+    expect(savedConfigs()[0].llm).toMatchObject(budget);
   });
 
-  it("keeps a value from config.yaml that is not among the choices", async () => {
-    serveBudget({ max_iterations: 15, max_tool_result_chars: 200_000 });
+  it("shows the nearest level for other values in config.yaml", async () => {
+    serveBudget({ max_iterations: 50, max_tool_result_chars: 400_000 });
     render(<SettingsScreen />);
 
-    const rounds = (await screen.findByLabelText(/^Search rounds/)) as HTMLSelectElement;
-    expect(rounds.value).toBe("15");
-    expect(Array.from(rounds.options).map((o) => o.value)).toEqual(["10", "15", "20", "30", "50"]);
+    const slider = (await screen.findByLabelText(/^Search effort/)) as HTMLInputElement;
+    expect(slider.getAttribute("aria-valuetext")).toBe("Ultra");
   });
 
-  it("leaves the limits out for a backend that does not have them", async () => {
+  it("leaves the effort out for a backend that does not have it", async () => {
     serveBudget({});
     render(<SettingsScreen />);
 
     await screen.findByLabelText(/^Provider/);
-    expect(screen.queryByLabelText(/^Search rounds/)).toBeNull();
-    expect(screen.queryByLabelText(/^Reading per question/)).toBeNull();
+    expect(screen.queryByLabelText(/^Search effort/)).toBeNull();
   });
 });
 

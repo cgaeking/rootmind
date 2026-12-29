@@ -292,11 +292,9 @@ export const labels = {
       xhigh: "Very high",
       max: "Maximum",
     },
-    roundsLabel: "Search rounds per question",
-    roundsHint: "More rounds find more, but take longer and cost more.",
-    readingLabel: "Reading per question",
-    readingAmount: (chars: number, pages: number) =>
-      `${chars.toLocaleString("en-US")} characters (about ${pages} pages)`,
+    searchEffort: "Search effort",
+    searchEffortHint: "Affects the maximum number of search rounds and the amount read per question.",
+    searchEfforts: ["Standard", "Ultra", "Max"],
     modelChecking: "Checking the model …",
     modelOk: "Model checked ✓",
     modelDropped: (from: string, to: string) =>
@@ -504,7 +502,8 @@ export const labels = {
         n === 1 ? `How it searched: 1 step, ${time}` : `How it searched: ${n} steps, ${time}`,
       liveSummary: (n: number, time: string) =>
         n === 1 ? `Working: 1 step, ${time}` : `Working: ${n} steps, ${time}`,
-      modelLoop: (iteration: number, max: number) => `Thinking (step ${iteration} of max. ${max})`,
+      modelLoop: (iteration: number, max: number) =>
+        max < 1_000 ? `Thinking (step ${iteration} of max. ${max})` : `Thinking (step ${iteration})`,
       modelCondense: "Rephrasing the follow-up question",
       modelFallback: "Writing the answer from what was found",
       search: (query: string) => `Searching “${query}”`,

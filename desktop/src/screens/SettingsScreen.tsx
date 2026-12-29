@@ -8,7 +8,7 @@ import { checkLlmModel, getConfig, listLlmModels, saveConfig } from "../api/rlm"
 import { ApiError } from "../api/client";
 import type { ThemePref } from "../state/store";
 import type { AppConfigDto, LlmProvider } from "../types/config";
-import { Banner, Button, Field, Row, Section, Select, TextInput, Toggle } from "../components/ui";
+import { Banner, Button, Field, Row, Section, Select, Slider, TextInput, Toggle } from "../components/ui";
 import { useUpdateStore } from "../state/updateStore";
 import { ConnBanner } from "../components/ConnBanner";
 import { ServiceSection } from "./ServiceSection";
@@ -25,14 +25,17 @@ function csvToArr(text: string): string[] {
     .filter(Boolean);
 }
 
-// The budget of one question offered here; config.yaml allows other values too.
-const ROUNDS = [10, 20, 30, 50];
-const READING_CHARS = [200_000, 400_000, 800_000];
-const CHARS_PER_PAGE = 2_500;
+// The search effort: how long one question may search. "Max" is the most the
+// backend accepts, beyond what a model takes in, so the model sets the limit.
+const SEARCH_EFFORTS = [
+  { max_iterations: 10, max_tool_result_chars: 200_000 },
+  { max_iterations: 30, max_tool_result_chars: 600_000 },
+  { max_iterations: 1_000, max_tool_result_chars: 10_000_000 },
+];
 
-/** The choices, with a value set in config.yaml that is not among them. */
-function withCurrent(choices: number[], current: number): number[] {
-  return choices.includes(current) ? choices : [...choices, current].sort((a, b) => a - b);
+/** The level for the rounds in use; config.yaml allows values in between. */
+function searchEffort(rounds: number): number {
+  return rounds < 20 ? 0 : rounds <= 100 ? 1 : 2;
 }
 
 /** Prefer a sensible default model over just the first in the list. */
@@ -630,33 +633,12 @@ export function SettingsScreen() {
               )}
 
             {config.llm.max_iterations !== undefined && (
-              <Field label={labels.settings.roundsLabel} hint={labels.settings.roundsHint}>
-                <Select
-                  value={config.llm.max_iterations}
-                  onChange={(e) => updateLlm({ max_iterations: Number(e.currentTarget.value) })}
-                >
-                  {withCurrent(ROUNDS, config.llm.max_iterations).map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            )}
-            {config.llm.max_tool_result_chars !== undefined && (
-              <Field label={labels.settings.readingLabel}>
-                <Select
-                  value={config.llm.max_tool_result_chars}
-                  onChange={(e) =>
-                    updateLlm({ max_tool_result_chars: Number(e.currentTarget.value) })
-                  }
-                >
-                  {withCurrent(READING_CHARS, config.llm.max_tool_result_chars).map((n) => (
-                    <option key={n} value={n}>
-                      {labels.settings.readingAmount(n, Math.round(n / CHARS_PER_PAGE))}
-                    </option>
-                  ))}
-                </Select>
+              <Field label={labels.settings.searchEffort} hint={labels.settings.searchEffortHint}>
+                <Slider
+                  levels={labels.settings.searchEfforts}
+                  value={searchEffort(config.llm.max_iterations)}
+                  onChange={(level) => updateLlm(SEARCH_EFFORTS[level])}
+                />
               </Field>
             )}
 

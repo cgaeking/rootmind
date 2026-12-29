@@ -38,6 +38,52 @@
   gap: 6px;
 }
 
+.slider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 360px;
+}
+.slider input {
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.slider input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--scrollbar-thumb);
+}
+.slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.sliderLevels {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+.sliderLevels > :first-child {
+  text-align: left;
+}
+.sliderLevels > :last-child {
+  text-align: right;
+}
+.sliderCurrent {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .label {
   font-size: 13px;
   font-weight: 500;
