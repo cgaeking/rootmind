@@ -14,6 +14,10 @@ All notable changes to RootMind are documented in this file. The format is based
 
 - Chat: when the passages found no longer fit the model's context, it answers from the ones that did instead of ending with an error ([#196](https://github.com/cgaeking/rootmind/issues/196)).
 
+### Fixed
+
+- Settings: the chosen reasoning effort is saved. Until now it silently stayed at the previous value ([#203](https://github.com/cgaeking/rootmind/issues/203)).
+
 ## [2.15.0] - 2026-12-27
 
 ### Added
