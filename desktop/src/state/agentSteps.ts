@@ -37,6 +37,12 @@ export function applyStepEvent(
           ? { ...s, durationMs: event.duration_ms, error: event.error }
           : s,
       );
+    case "tool_progress":
+      return steps.map((s) =>
+        s.step === event.step && s.kind === "tool"
+          ? { ...s, done: event.done, total: event.total }
+          : s,
+      );
     case "tool_end":
       return steps.map((s) =>
         s.step === event.step && s.kind === "tool"

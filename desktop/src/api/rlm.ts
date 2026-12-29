@@ -77,21 +77,28 @@ export interface QueryTurn {
   text: string;
 }
 
+/**
+ * The request of a question, with `history` and `evaluate` only when used. The
+ * backend condenses follow-ups into a standalone question and caps the history.
+ */
+function queryBody(question: string, opts?: { history?: QueryTurn[]; evaluate?: boolean }) {
+  return JSON.stringify({
+    question,
+    ...(opts?.history?.length ? { history: opts.history } : {}),
+    ...(opts?.evaluate ? { evaluate: true } : {}),
+  });
+}
+
 /** Ask a question about the indexed documents (POST /query, the agent loop). */
 export const askQuestion = (
   question: string,
-  opts?: { history?: QueryTurn[]; signal?: AbortSignal },
+  opts?: { history?: QueryTurn[]; evaluate?: boolean; signal?: AbortSignal },
 ) =>
   api<QueryResponse>(
     "/query",
     {
       method: "POST",
-      // Only include `history` when non-empty so a first turn behaves exactly
-      // as before. The backend condenses follow-ups into a standalone
-      // question and caps the history itself.
-      body: JSON.stringify(
-        opts?.history?.length ? { question, history: opts.history } : { question },
-      ),
+      body: queryBody(question, opts),
       signal: opts?.signal,
     },
     { timeoutMs: QUERY_TIMEOUT_MS },
@@ -104,6 +111,8 @@ export const QUERY_STREAM_IDLE_TIMEOUT_MS = 2 * 60_000;
 
 export interface AskStreamOptions {
   history?: QueryTurn[];
+  /** Let the model evaluate every matching document one by one. */
+  evaluate?: boolean;
   signal?: AbortSignal;
   /** The iteration limit, provider and model, before the first step. */
   onStart?: (start: QueryStreamStart) => void;
@@ -129,9 +138,7 @@ export async function askQuestionStream(
       "/query/stream",
       {
         method: "POST",
-        body: JSON.stringify(
-          opts.history?.length ? { question, history: opts.history } : { question },
-        ),
+        body: queryBody(question, opts),
         signal: opts.signal,
       },
       {
@@ -149,7 +156,7 @@ export async function askQuestionStream(
     );
   } catch (e) {
     if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
-      return askQuestion(question, { history: opts.history, signal: opts.signal });
+      return askQuestion(question, opts);
     }
     throw e;
   }

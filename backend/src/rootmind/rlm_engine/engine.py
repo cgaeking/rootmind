@@ -49,9 +49,10 @@ from ..config import (
 from ..config import EFFORT_ORDER, OLLAMA_DEFAULT_BASE_URL, AppConfig, mail_kind
 from ..database.repository import DocumentRepository
 from ..tools import ToolContext
+from . import evaluation
 
 if TYPE_CHECKING:  # never imported at runtime: tracing stays optional
-    from ..tracing.base import QuestionTrace, Tracer
+    from ..tracing.base import QuestionTrace, Span, Tracer
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +148,9 @@ How to work:
    letters of a sender, "how many", "never miss one"), a search is not enough: it shows only the
    best hits. Use list_documents with `contains` and follow `offset` until the list is complete.
    Say in the answer how many documents matched and how many of them you read, and never call a
-   sum or a history complete when you did not read them all.
+   sum or a history complete when you did not read them all. When there are more than you can
+   read, tell the user about "Evaluate all" ("Alle auswerten") next to the question field of the
+   RootMind app: it reads every one.
 6. For large documents (more than 50,000 characters) read targeted windows around known hits
    instead of paging through unrelated parts.
 
@@ -648,6 +651,17 @@ class _Usage:
     # How many references and read windows there were before the last tool turn.
     turn_start: tuple[int, int] = (0, 0)
     trace: "QuestionTrace | None" = None
+    # "Evaluate all" is on for this question; its tables so far.
+    evaluate: bool = False
+    evaluations: list[evaluation.Evaluation] = field(default_factory=list)
+
+    @property
+    def tools(self) -> list[dict[str, Any]]:
+        return [*tools.TOOLS, evaluation.TOOL] if self.evaluate else tools.TOOLS
+
+    @property
+    def system_prompt(self) -> str:
+        return SYSTEM_PROMPT + evaluation.PROMPT if self.evaluate else SYSTEM_PROMPT
 
     def record(self, tokens: int, stop_reason: str | None) -> None:
         self.tokens += tokens
@@ -1029,6 +1043,53 @@ class KnowledgeBaseEngine:
         # Repository calls are blocking SQLite I/O; keep them off the event loop.
         return await asyncio.to_thread(tools.execute, name, raw_args, self.db, ctx)
 
+    async def _evaluate(
+        self, raw_args: Any, ctx: ToolContext, usage: _Usage, span: "Span | None"
+    ) -> tools.ToolResult:
+        """Evaluate every matching document, with one model call each (:mod:`.evaluation`)."""
+        client = self._get_client()
+        provider = self.config.llm.provider
+        model = self.config.llm.model
+        quirks = model_quirks(provider, model)
+
+        async def complete(system: str, prompt: str) -> tuple[str, bool]:
+            kwargs: dict[str, Any] = {
+                "model": model,
+                "max_tokens": MAX_OUTPUT_TOKENS,
+                **self._effort_kwargs(provider, quirks),
+            }
+            user = {"role": "user", "content": prompt}
+            if provider == "anthropic":
+                resp = await self._llm_call(
+                    client.messages.create, system=system, messages=[user], **kwargs
+                )
+                usage.tokens += _anthropic_tokens(resp)
+                return _anthropic_text(resp), resp.stop_reason == "max_tokens"
+            messages = [{"role": "system", "content": system}, user]
+            resp = await self._llm_call(
+                _openai_chat_create, client, _quirks=quirks, messages=messages, **kwargs
+            )
+            usage.tokens += _openai_tokens(resp)
+            choice = resp.choices[0]
+            return choice.message.content or "", choice.finish_reason == "length"
+
+        def progress(done: int, total: int) -> None:
+            if span is not None:
+                span.progress(done, total)
+
+        result, table = await evaluation.evaluate(
+            raw_args,
+            self.db,
+            ctx,
+            complete,
+            progress,
+            (LLMProviderError, LLMTimeoutError),
+            self.config.connectors,
+        )
+        if table is not None:
+            usage.evaluations.append(table)
+        return result
+
     async def _run_turn_tools(
         self,
         calls: list[tuple[str, Any]],
@@ -1067,7 +1128,10 @@ class KnowledgeBaseEngine:
                     is_error=True,
                 )
             else:
-                result = await self._run_tool(name, raw_args, ctx)
+                if name == evaluation.TOOL_NAME and usage.evaluate:
+                    result = await self._evaluate(raw_args, ctx, usage, span)
+                else:
+                    result = await self._run_tool(name, raw_args, ctx)
                 usage.tool_chars += len(result.text)
             results.append(result)
             if span is not None:
@@ -1174,6 +1238,7 @@ class KnowledgeBaseEngine:
         history: list[dict[str, str]] | None = None,
         trace_tags: dict[str, Any] | None = None,
         tracer: "Tracer | None" = None,
+        evaluate: bool = False,
     ) -> dict[str, Any]:
         """Answer a question with the agentic tool-use loop.
 
@@ -1188,9 +1253,12 @@ class KnowledgeBaseEngine:
                 run); ignored without a tracer.
             tracer: Tracer for this question instead of the engine's (for
                 example the engine's combined with a live progress report).
+            evaluate: Let the model evaluate every matching document one by one
+                (:mod:`.evaluation`), with one more model call per document.
 
         Returns:
-            ``{"answer", "sources", "tokens_used", "tool_calls", "stop_reasons"}``;
+            ``{"answer", "sources", "tokens_used", "tool_calls", "stop_reasons",
+            "evaluations"}``;
             ``stop_reasons`` lists why each LLM call of the loop stopped. With a
             tracer, also ``trace_id``.
 
@@ -1204,7 +1272,7 @@ class KnowledgeBaseEngine:
         if max_iterations is None:
             max_iterations = self.config.llm.max_iterations
 
-        usage = _Usage()
+        usage = _Usage(evaluate=evaluate)
         tracer = tracer if tracer is not None else self._tracer
         if tracer is not None:
             usage.trace = tracer.question(
@@ -1270,6 +1338,7 @@ class KnowledgeBaseEngine:
             "tokens_used": usage.tokens,
             "tool_calls": ctx.tool_calls,
             "stop_reasons": usage.stop_reasons,
+            "evaluations": [e.as_dict() for e in usage.evaluations],
         }
         if usage.trace is not None:
             usage.trace.end(
@@ -1313,8 +1382,8 @@ class KnowledgeBaseEngine:
             call_kwargs: dict[str, Any] = {
                 "model": model,
                 "max_tokens": MAX_OUTPUT_TOKENS,
-                "system": SYSTEM_PROMPT,
-                "tools": tools.TOOLS,
+                "system": usage.system_prompt,
+                "tools": usage.tools,
                 "messages": messages,
                 **self._effort_kwargs("anthropic", quirks),
             }
@@ -1436,8 +1505,8 @@ class KnowledgeBaseEngine:
                 client.messages.create,
                 model=model,
                 max_tokens=FALLBACK_MAX_TOKENS,
-                system=SYSTEM_PROMPT,
-                tools=tools.TOOLS,
+                system=usage.system_prompt,
+                tools=usage.tools,
                 tool_choice={"type": "none"},
                 messages=messages,
                 **self._effort_kwargs("anthropic", quirks),
@@ -1460,11 +1529,11 @@ class KnowledgeBaseEngine:
         empty_retried = False
         ended_empty = False
         context_full = False
-        openai_tools = tools.openai_tools()
+        openai_tools = tools.openai_tools(usage.tools)
         # Chat Completions has no separate system parameter (unlike Anthropic's
         # `system=`), so the prompt goes in as a regular message.
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": usage.system_prompt},
             {"role": "user", "content": question},
         ]
 

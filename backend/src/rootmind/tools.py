@@ -119,7 +119,7 @@ def server_instructions(labels: list[str] | None = None) -> str:
     )
 
 
-_FILTER_PROPERTIES: dict[str, Any] = {
+FILTER_PROPERTIES: dict[str, Any] = {
     "file_type": {"type": "string", "description": _FILE_TYPE_DESCRIPTION},
     "folder": {
         "type": "string",
@@ -188,7 +188,7 @@ TOOLS: list[dict[str, Any]] = [
                         "(e.g. 'invoice' also finds 'invoices')."
                     ),
                 },
-                **_FILTER_PROPERTIES,
+                **FILTER_PROPERTIES,
                 "limit": {
                     "type": "integer",
                     "description": (
@@ -220,7 +220,7 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "description": "Search term, typos allowed. Finds similar words.",
                 },
-                **_FILTER_PROPERTIES,
+                **FILTER_PROPERTIES,
                 "min_similarity": {
                     "type": "number",
                     "description": (
@@ -263,7 +263,7 @@ TOOLS: list[dict[str, Any]] = [
         "input_schema": {
             "type": "object",
             "properties": {
-                **_FILTER_PROPERTIES,
+                **FILTER_PROPERTIES,
                 "search_filename": {
                     "type": "string",
                     "description": (
@@ -388,7 +388,7 @@ READ_ONLY_ANNOTATIONS: dict[str, bool] = {
 TOOL_NAMES: tuple[str, ...] = tuple(t["name"] for t in TOOLS)
 
 
-def openai_tools() -> list[dict[str, Any]]:
+def openai_tools(registry: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """The registry in OpenAI function-calling format (also used for xAI)."""
     return [
         {
@@ -399,7 +399,7 @@ def openai_tools() -> list[dict[str, Any]]:
                 "parameters": t["input_schema"],
             },
         }
-        for t in TOOLS
+        for t in registry or TOOLS
     ]
 
 
@@ -566,6 +566,21 @@ def _mail_filter(
     return repo.mail_matches(sender, recipient, connector_names=scope)
 
 
+def document_filters(
+    repo: DocumentRepository, args: dict[str, Any], ctx: ToolContext
+) -> dict[str, Any]:
+    """The filter arguments (``FILTER_PROPERTIES``) as the repository takes them."""
+    scope = _scope(args, ctx)
+    after, before = _date_range(args)
+    return {
+        "file_type": _str_arg(args, "file_type"),
+        "connector_names": scope,
+        "modified_after": after,
+        "modified_before": before,
+        "doc_ids": _mail_filter(repo, args, scope),
+    }
+
+
 def _day(iso: str | None) -> str | None:
     return iso[:10] if iso else None
 
@@ -573,23 +588,23 @@ def _day(iso: str | None) -> str | None:
 # --- formatting ------------------------------------------------------------------
 
 
-# An opening or closing <document> / <snippet> tag in any letter case, also
+# An opening or closing <document> / <snippet> / <before> tag in any letter case, also
 # with whitespace after "<" or "/" (models do not apply XML's strict rules).
-_WRAPPER_TAG_RE = re.compile(r"<(?=\s*/?\s*(?:document|snippet)\b)", re.IGNORECASE)
+_WRAPPER_TAG_RE = re.compile(r"<(?=\s*/?\s*(?:document|snippet|before)\b)", re.IGNORECASE)
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
 
 
-def _attr(value: Any) -> str:
+def attr(value: Any) -> str:
     """A value for a tag attribute: one line, HTML-escaped."""
     return html.escape(_CONTROL_CHARS_RE.sub(" ", str(value)), quote=True)
 
 
-def _neutralize(text: str) -> str:
+def neutralize(text: str) -> str:
     """Escape every wrapper-like tag in file content, so it cannot open or close a wrapper."""
     return _WRAPPER_TAG_RE.sub("&lt;", text)
 
 
-def _safe_name(name: str | None) -> str:
+def safe_name(name: str | None) -> str:
     """A file name for a result header: one line, no tags.
 
     File names come from the indexed folders. On Linux and macOS they may hold
@@ -602,7 +617,7 @@ def _safe_name(name: str | None) -> str:
 
 def _folder_line(ctx: ToolContext, connector_name: str | None) -> str:
     folder = _folder_name(ctx, connector_name)
-    return f"Folder: {_safe_name(folder)}\n" if folder else ""
+    return f"Folder: {safe_name(folder)}\n" if folder else ""
 
 
 def _modified_line(modified_at: str | None) -> str:
@@ -640,7 +655,7 @@ def _mail_rows(repo: DocumentRepository, doc_id: str) -> list[tuple[str, str]]:
     if relatives["email"]:
         rows.append(("Attached to e-mail", relatives["email"]))
     shown = [
-        (label, f"{_safe_name(d['file_name'])} ({d['file_type']}) [ID: {d['doc_id']}]")
+        (label, f"{safe_name(d['file_name'])} ({d['file_type']}) [ID: {d['doc_id']}]")
         for label, d in rows
     ]
     if len(attachments) > MAX_ATTACHMENTS_SHOWN:
@@ -652,10 +667,10 @@ def _format_hits(results: list[dict[str, Any]], header: str, fuzzy: bool, ctx: T
     out = [header, ""]
     for i, r in enumerate(results, 1):
         title = f"--- Result {i}" + (f" (similarity: {r['similarity']})" if fuzzy else "") + " ---"
-        snippet = _neutralize(r.get("snippet") or "")
+        snippet = neutralize(r.get("snippet") or "")
         out.append(
             f"{title}\n"
-            f"Document: {_safe_name(r['file_name'])}\n"
+            f"Document: {safe_name(r['file_name'])}\n"
             f"ID: {r['doc_id']}\n"
             f"{_folder_line(ctx, r.get('connector_name'))}"
             f"Type: {r['file_type']}\n"
@@ -744,20 +759,11 @@ def _reference(hit: dict[str, Any]) -> dict[str, Any]:
 
 def _search_documents(repo: DocumentRepository, args: dict, ctx: ToolContext) -> ToolResult:
     query = _str_arg(args, "query", required=True)
-    file_type = _str_arg(args, "file_type")
-    scope = _scope(args, ctx)
-    after, before = _date_range(args)
     limit = _clamp(
         _int_arg(args, "limit", SEARCH_LIMIT_DEFAULT), SEARCH_LIMIT_MIN, SEARCH_LIMIT_MAX
     )
 
-    filters: dict[str, Any] = {
-        "file_type": file_type,
-        "connector_names": scope,
-        "modified_after": after,
-        "modified_before": before,
-        "doc_ids": _mail_filter(repo, args, scope),
-    }
+    filters = document_filters(repo, args, ctx)
     results = repo.search_fulltext(query=query, limit=limit, **filters)
     ctx.referenced.extend(_reference(r) for r in results)
 
@@ -813,21 +819,14 @@ def _search_fuzzy(repo: DocumentRepository, args: dict, ctx: ToolContext) -> Too
 
 
 def _list_documents(repo: DocumentRepository, args: dict, ctx: ToolContext) -> ToolResult:
-    file_type = _str_arg(args, "file_type")
     search_filename = _str_arg(args, "search_filename")
-    scope = _scope(args, ctx)
-    after, before = _date_range(args)
     limit = _clamp(_int_arg(args, "limit", LIST_LIMIT_DEFAULT), LIST_LIMIT_MIN, LIST_LIMIT_MAX)
     offset = max(0, _int_arg(args, "offset", 0) or 0)
     contains = _str_arg(args, "contains")
 
-    filters: dict[str, Any] = {
-        "file_type": file_type,
+    filters = {
+        **document_filters(repo, args, ctx),
         "search_filename": search_filename,
-        "connector_names": scope,
-        "modified_after": after,
-        "modified_before": before,
-        "doc_ids": _mail_filter(repo, args, scope),
         "contains": contains,
     }
     total = repo.count_listed(**filters)
@@ -857,9 +856,9 @@ def _list_documents(repo: DocumentRepository, args: dict, ctx: ToolContext) -> T
         if doc.get("modified_at"):
             details.append(f"modified {_day(doc['modified_at'])}")
         if folder:
-            details.append(f"folder {_safe_name(folder)}")
+            details.append(f"folder {safe_name(folder)}")
         lines.append(
-            f"- {_safe_name(doc['file_name'])} ({', '.join(details)}) [ID: {doc['doc_id']}]"
+            f"- {safe_name(doc['file_name'])} ({', '.join(details)}) [ID: {doc['doc_id']}]"
         )
     return ToolResult("\n".join(lines) + "\n")
 
@@ -906,12 +905,12 @@ def _read_document(repo: DocumentRepository, args: dict, ctx: ToolContext) -> To
     ctx.read_windows.append((doc_id, start_given, end))
 
     location = repo.resolve_page(doc_id, start) if start > 0 else None
-    attrs = f'id="{_attr(doc_id)}" name="{_attr(result["file_name"])}"'
+    attrs = f'id="{attr(doc_id)}" name="{attr(result["file_name"])}"'
     if location:
-        attrs += f' location="{_attr(location)}"'
+        attrs += f' location="{attr(location)}"'
 
     header = (
-        f"Document: {_safe_name(result['file_name'])}\n"
+        f"Document: {safe_name(result['file_name'])}\n"
         f"Type: {result['file_type']}\n"
         f"Total length: {total:,} chars\n"
         f"Showing chars {start:,}-{end:,}\n"
@@ -922,7 +921,7 @@ def _read_document(repo: DocumentRepository, args: dict, ctx: ToolContext) -> To
             f"\n[Document continues. Call read_document with start_char={end} for the next "
             "part, or read a window around a search hit.]"
         )
-    body = _neutralize(result["content"])
+    body = neutralize(result["content"])
     return ToolResult(f"{note}{header}\n<document {attrs}>\n{body}\n</document>{footer}")
 
 
@@ -950,7 +949,7 @@ def _get_statistics(repo: DocumentRepository, args: dict, ctx: ToolContext) -> T
     if by_folder:
         lines += ["", "By folder (names for the folder filter):"]
         for folder, count in sorted(by_folder.items(), key=lambda x: (-x[1], x[0])):
-            lines.append(f"  - {_safe_name(folder)}: {count:,}")
+            lines.append(f"  - {safe_name(folder)}: {count:,}")
     return ToolResult("\n".join(lines) + "\n")
 
 
@@ -972,10 +971,10 @@ def _get_document_info(repo: DocumentRepository, args: dict, ctx: ToolContext) -
     pages = info["page_count"]
     unit = {"pptx": "Slides", "xlsx": "Sheets", "xls": "Sheets"}.get(info["file_type"], "Pages")
     rows = [
-        ("Document", _safe_name(info["file_name"])),
+        ("Document", safe_name(info["file_name"])),
         ("ID", doc_id),
-        ("Folder", _safe_name(_folder_name(ctx, info["connector_name"]))),
-        ("Path in folder", _safe_name(info["file_path"])),
+        ("Folder", safe_name(_folder_name(ctx, info["connector_name"]))),
+        ("Path in folder", safe_name(info["file_path"])),
         ("Type", info["file_type"]),
         ("File size", f"{(info['size_bytes'] or 0) / 1024:.1f} KB"),
         (unit, f"{pages:,}" if pages else None),

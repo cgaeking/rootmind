@@ -129,6 +129,41 @@ export interface DocPathResponse {
   abs_path: string;
 }
 
+/** A cell of an evaluation: a text or date (YYYY-MM-DD), an amount, or nothing found. */
+export type EvaluationValue = string | { value: string; currency: string } | null;
+
+export interface EvaluationDocument {
+  doc_id: string;
+  file_name: string;
+  mail?: MailKind | null;
+}
+
+export interface EvaluationRow extends EvaluationDocument {
+  page: string | null;
+  /** One per column. */
+  values: EvaluationValue[];
+  /** A value is missing or not in the text as written. */
+  check: boolean;
+  /** An earlier row says the same. */
+  duplicate: boolean;
+}
+
+/** What "Evaluate all" found: every entry, the totals, and what was (not) read. */
+export interface Evaluation {
+  columns: { name: string; type: "text" | "date" | "amount" }[];
+  rows: EvaluationRow[];
+  totals: { column: string; currency: string; sum: string; rows: number }[];
+  matched: number;
+  read: number;
+  copies: number;
+  /** Documents without readable text in the searched folders. */
+  without_text: number;
+  failed: EvaluationDocument[];
+  no_entry: EvaluationDocument[];
+  /** Pages without readable text: blank, or not recognized. */
+  unreadable_pages: (EvaluationDocument & { pages: number[] })[];
+}
+
 export interface QueryResponse {
   answer: string;
   sources: QuerySource[];
@@ -136,6 +171,8 @@ export interface QueryResponse {
   tool_calls: ToolCall[];
   /** Why each LLM call stopped, in order (e.g. "tool_use", "end_turn", "max_tokens"). */
   stop_reasons: string[];
+  /** The tables of a question asked with "Evaluate all" (missing: an older backend). */
+  evaluations?: Evaluation[];
 }
 
 /** The `start` event of POST /query/stream. */
@@ -184,6 +221,7 @@ export type QueryStepEvent =
       skipped?: string;
       error?: string;
     }
+  | { type: "tool_progress"; step: number; done: number; total: number }
   | { type: "note"; kind: string };
 
 export interface RecentDoc {

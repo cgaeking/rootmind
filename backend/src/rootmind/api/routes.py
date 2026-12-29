@@ -102,6 +102,13 @@ class QueryRequest(BaseModel):
             "are used server-side."
         ),
     )
+    evaluate: bool = Field(
+        False,
+        description=(
+            "Let the model evaluate every matching document one by one (sums, complete "
+            "lists), with one more LLM call per document"
+        ),
+    )
 
 
 class TitleRequest(BaseModel):
@@ -136,6 +143,59 @@ class ToolCall(BaseModel):
     )
 
 
+class EvaluationColumn(BaseModel):
+    name: str
+    type: Literal["text", "date", "amount"]
+
+
+class EvaluationAmount(BaseModel):
+    value: str = Field(..., description="Decimal number, e.g. '1234.56'")
+    currency: str = Field(..., description="ISO code where known, or empty")
+
+
+class EvaluationDocument(BaseModel):
+    doc_id: str
+    file_name: str
+    mail: Literal["message", "attachment"] | None = None
+
+
+class EvaluationRow(EvaluationDocument):
+    """One entry found in a document."""
+
+    page: str | None = None
+    values: list[str | EvaluationAmount | None] = Field(..., description="One per column")
+    check: bool = Field(..., description="A value is missing or not in the text as written")
+    duplicate: bool = Field(..., description="Another document has the same row")
+
+
+class EvaluationTotal(BaseModel):
+    column: str
+    currency: str
+    sum: str
+    rows: int
+
+
+class EvaluationPages(EvaluationDocument):
+    """Pages of a document without readable text."""
+
+    pages: list[int]
+
+
+class EvaluationTable(BaseModel):
+    """What ``evaluate`` found: the table, its totals and what was (not) read."""
+
+    columns: list[EvaluationColumn]
+    rows: list[EvaluationRow]
+    totals: list[EvaluationTotal]
+    matched: int = Field(..., description="Documents that match")
+    read: int = Field(..., description="Documents read completely")
+    copies: int = Field(..., description="Exact copies of a document already read")
+    without_text: int = Field(..., description="Documents without readable text in scope")
+    failed: list[EvaluationDocument] = Field(..., description="Not read, or only partly")
+    no_entry: list[EvaluationDocument] = Field(..., description="Read, but without an entry")
+    unreadable_pages: list[EvaluationPages]
+
+
 class QueryResponse(BaseModel):
     """Response for knowledge base queries."""
 
@@ -146,6 +206,9 @@ class QueryResponse(BaseModel):
     stop_reasons: list[str] = Field(
         default_factory=list,
         description="Why each LLM call stopped, in order (e.g. tool_use, end_turn, max_tokens)",
+    )
+    evaluations: list[EvaluationTable] = Field(
+        default_factory=list, description="The tables of an ``evaluate`` question"
     )
 
 
@@ -402,6 +465,7 @@ def _query_response(result: dict[str, Any]) -> "QueryResponse":
         tokens_used=result["tokens_used"],
         tool_calls=result.get("tool_calls", []),
         stop_reasons=result.get("stop_reasons", []),
+        evaluations=result.get("evaluations", []),
     )
 
 
@@ -757,7 +821,9 @@ def create_router(app_state: Any) -> APIRouter:
         history = _history(request)
 
         try:
-            result = await app_state.rlm_engine.query(request.question, history=history)
+            result = await app_state.rlm_engine.query(
+                request.question, history=history, evaluate=request.evaluate
+            )
         except Exception as e:
             raise _llm_http_error(e, "Query") from e
 
@@ -769,7 +835,7 @@ def create_router(app_state: Any) -> APIRouter:
 
         Events: ``start`` (``max_iterations``, ``provider``, ``model``), one
         ``step`` per model or tool call starting or ending (``type``
-        ``model_start``/``model_end``/``tool_start``/``tool_end``/``note``,
+        ``model_start``/``model_end``/``tool_start``/``tool_progress``/``tool_end``/``note``,
         ``step``, the tool's ``name`` and ``arguments``, ``hits``, ``files``,
         ``reads``, ``duration_ms``), then ``result`` (the ``POST /query``
         response) or ``error`` (``status``, ``detail``). A comment line every
@@ -785,7 +851,9 @@ def create_router(app_state: Any) -> APIRouter:
         def run(emit: Callable[[dict[str, Any]], None]) -> Awaitable[dict[str, Any]]:
             progress = ProgressTracer(emit)
             tracer = progress if engine.tracer is None else MultiTracer([engine.tracer, progress])
-            return engine.query(request.question, history=history, tracer=tracer)
+            return engine.query(
+                request.question, history=history, tracer=tracer, evaluate=request.evaluate
+            )
 
         start = {
             "max_iterations": engine.config.llm.max_iterations,

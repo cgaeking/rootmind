@@ -50,6 +50,8 @@ export function stepTitle(step: AgentStep, maxIterations: number): string {
       return t.info;
     case "get_statistics":
       return t.statistics;
+    case "evaluate_documents":
+      return t.evaluate;
     default:
       return t.tool(step.name ?? "");
   }
@@ -59,8 +61,11 @@ export function stepTitle(step: AgentStep, maxIterations: number): string {
 export function stepDetail(step: AgentStep, now: number): string {
   const t = labels.chat.steps;
   if (step.kind === "note") return "";
-  if (step.durationMs === undefined) return t.running(formatDuration(Math.max(0, now - step.startedAt)));
   const parts: string[] = [];
+  if (step.total !== undefined) parts.push(t.evaluated(step.done ?? 0, step.total));
+  if (step.durationMs === undefined) {
+    return [...parts, t.running(formatDuration(Math.max(0, now - step.startedAt)))].join(" · ");
+  }
   if (step.interrupted) parts.push(t.interrupted);
   else if (step.skipped) parts.push(t.skipped);
   else if (step.error !== undefined) parts.push(step.error ? `${t.failed}: ${step.error}` : t.failed);
@@ -68,7 +73,7 @@ export function stepDetail(step: AgentStep, now: number): string {
     const read = step.reads?.[0];
     if (read?.location) parts.push(read.location);
     else if (read && read.start !== null && read.end !== null) parts.push(t.readChars(read.start, read.end));
-  } else if (step.kind === "tool" && step.hits !== undefined && step.name !== "get_statistics") {
+  } else if (step.kind === "tool" && step.hits !== undefined && step.total === undefined && step.name !== "get_statistics") {
     const files = step.files ?? [];
     const shown = files.slice(0, 3).join(", ");
     parts.push(t.hits(step.hits) + (shown ? `: ${shown}${files.length > 3 || step.hits > 3 ? " …" : ""}` : ""));

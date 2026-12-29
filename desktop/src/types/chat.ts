@@ -1,4 +1,4 @@
-import type { QuerySource, StepRead } from "./api";
+import type { Evaluation, QuerySource, StepRead } from "./api";
 
 export type Role = "user" | "assistant";
 
@@ -7,6 +7,8 @@ export interface StoredMessage {
   role: Role;
   text: string;
   sources?: QuerySource[];
+  /** The tables of a question asked with "Evaluate all". */
+  evaluations?: Evaluation[];
   error?: boolean;
   /** Render the text as markdown (LLM answers only). */
   md?: boolean;
@@ -42,6 +44,9 @@ export interface AgentStep {
   startedAt: number;
   /** Set when the step ended. */
   durationMs?: number;
+  /** Documents evaluated so far, and all of them ("Evaluate all"). */
+  done?: number;
+  total?: number;
   hits?: number;
   files?: string[];
   reads?: StepRead[];

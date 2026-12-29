@@ -109,6 +109,9 @@ class Span:
         self.fields["duration_ms"] = round((time.perf_counter() - self._t0) * 1000, 1)
         self._finish()
 
+    def progress(self, done: int, total: int) -> None:
+        """How far a long tool call has come (only reported live; no-op here)."""
+
     def _finish(self) -> None:
         """Export the finished span (no-op here)."""
 
@@ -163,6 +166,10 @@ class _MultiSpan(Span):
     def __init__(self, kind: str, fields: dict[str, Any], spans: list[Span]):
         super().__init__(kind, fields)
         self._spans = spans
+
+    def progress(self, done: int, total: int) -> None:
+        for span in self._spans:
+            span.progress(done, total)
 
     def _finish(self) -> None:
         result = {k: v for k, v in self.fields.items() if k != "duration_ms"}

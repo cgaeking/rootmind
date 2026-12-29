@@ -77,6 +77,9 @@ _META_BATCH_SIZE = 500
 # (the REST API's maximum), so the result order never depends on the limit.
 _RANK_CANDIDATES = 1000
 
+# A document with less text than this per page has no readable text (_listed).
+MIN_CHARS_PER_PAGE = 20
+
 # Restricts a query to a set of documents of any size: one JSON array is one
 # bound value, so SQLite's variable limit does not apply.
 _IN_DOC_IDS = "{column} IN (SELECT value FROM json_each(:doc_ids))"
@@ -261,7 +264,8 @@ def _listed(
     modified_after: datetime | None = None,
     modified_before: datetime | None = None,
     doc_ids: Collection[str] | None = None,
-    contains: str | None = None,
+    contains: str | Collection[str] | None = None,
+    without_text: bool = False,
 ) -> Select:
     """Restrict ``query`` to the indexed documents the filters leave (see ``list_documents``)."""
     query = query.where(Document.status == "indexed")
@@ -284,15 +288,25 @@ def _listed(
             )
         )
     if contains is not None:
-        terms = _search_terms(contains)
-        if not terms:
+        entries = [contains] if isinstance(contains, str) else contains
+        alternatives = [
+            "(" + " AND ".join(_fts_quote(t) + "*" for t in terms) + ")"
+            for terms in map(_search_terms, entries)
+            if terms
+        ]
+        if not alternatives:
             return query.where(false())
         query = query.where(
             text(
                 "documents.id IN (SELECT doc_id FROM documents_fts "
                 "WHERE documents_fts MATCH :contains)"
-            ).bindparams(contains=" AND ".join(_fts_quote(t) + "*" for t in terms))
+            ).bindparams(contains=" OR ".join(alternatives))
         )
+    if without_text:
+        # Hardly a character per page: a scan without text recognition.
+        pages = func.max(func.coalesce(Document.page_count, 1), 1)
+        length = func.coalesce(Document.content_length, 0)
+        query = query.where(length < MIN_CHARS_PER_PAGE * pages)
     return query
 
 
@@ -1548,12 +1562,12 @@ class DocumentRepository:
         modified_after: datetime | None = None,
         modified_before: datetime | None = None,
         doc_ids: Collection[str] | None = None,
-        contains: str | None = None,
+        contains: str | Collection[str] | None = None,
     ) -> list[dict[str, Any]]:
         """List documents with metadata (no content), most recently modified first.
 
         ``contains``: only documents with all of these words (or words that start
-        with them) in the text or file name. Unlike :meth:`search_fulltext`, which
+        with them) in the text or file name; of several entries, one must match. Unlike :meth:`search_fulltext`, which
         ranks a limited number of candidates, this leaves none out;
         :meth:`count_listed` tells how many there are with the same filters.
         """
