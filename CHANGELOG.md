@@ -4,6 +4,10 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+### Changed
+
+- Chat: **Evaluate all** is no longer a checkbox. Every question is searched normally first. Only when the answer needs every matching document, such as a sum or a complete list, and more match than the search could read, the chat offers to read them all, with the number of documents and roughly how many tokens that takes. It starts only when you agree ([#205](https://github.com/cgaeking/rootmind/issues/205)).
+
 ## [2.16.0] - 2026-12-29
 
 ### Added

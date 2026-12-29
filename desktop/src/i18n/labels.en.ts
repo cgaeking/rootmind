@@ -459,7 +459,10 @@ export const labels = {
     openPageTitle: (n: number) => `Open page ${n}`,
     inputPlaceholder: "Type a question … (Enter to send, Shift+Enter for a new line)",
     evaluateAll: "Evaluate all",
-    evaluateAllTitle: "Reads every matching document one by one, for sums and complete lists",
+    evaluateAllOf: (n: number) => `Evaluate all ${n.toLocaleString("en")} documents`,
+    evaluationOffer: (n: number, tokens: number) =>
+      `Read all ${n.toLocaleString("en")} documents one by one for a complete result? Uses about ` +
+      `${tokens.toLocaleString("en", { notation: "compact", maximumSignificantDigits: 2 })} tokens.`,
     evaluation: {
       total: (column: string) => `Total ${column}`,
       entries: (n: number) => (n === 1 ? "1 entry" : `${n.toLocaleString("en")} entries`),
@@ -517,6 +520,7 @@ export const labels = {
       tool: (name: string) => `Running ${name}`,
       hits: (n: number) => (n === 1 ? "1 hit" : `${n} hits`),
       running: (time: string) => `running for ${time}`,
+      offerEvaluation: "Counting the matching documents",
       evaluate: "Evaluating every matching document",
       evaluated: (done: number, total: number) => `${done.toLocaleString("en")} of ${total.toLocaleString("en")}`,
       skipped: "not run (limit reached)",

@@ -102,11 +102,18 @@ class QueryRequest(BaseModel):
             "are used server-side."
         ),
     )
-    evaluate: bool = Field(
+    offer_evaluation: bool = Field(
         False,
         description=(
-            "Let the model evaluate every matching document one by one (sums, complete "
-            "lists), with one more LLM call per document"
+            "Let the model offer to evaluate every matching document one by one when the "
+            "question needs it (sums, complete lists): see `evaluation_offer` in the response"
+        ),
+    )
+    evaluation_plan: dict[str, Any] | None = Field(
+        None,
+        description=(
+            "The `plan` of an `evaluation_offer` the user agreed to. It is run for this "
+            "question, with at least one LLM call per document"
         ),
     )
 
@@ -182,7 +189,7 @@ class EvaluationPages(EvaluationDocument):
 
 
 class EvaluationTable(BaseModel):
-    """What ``evaluate`` found: the table, its totals and what was (not) read."""
+    """What an evaluation found: the table, its totals and what was (not) read."""
 
     columns: list[EvaluationColumn]
     rows: list[EvaluationRow]
@@ -194,6 +201,14 @@ class EvaluationTable(BaseModel):
     failed: list[EvaluationDocument] = Field(..., description="Not read, or only partly")
     no_entry: list[EvaluationDocument] = Field(..., description="Read, but without an entry")
     unreadable_pages: list[EvaluationPages]
+
+
+class EvaluationOffer(BaseModel):
+    """The model's offer to evaluate every matching document one by one."""
+
+    documents: int
+    tokens: int = Field(..., description="Rough estimate, without the model's thinking")
+    plan: dict[str, Any] = Field(..., description="Send as `evaluation_plan` to run it")
 
 
 class QueryResponse(BaseModel):
@@ -208,8 +223,9 @@ class QueryResponse(BaseModel):
         description="Why each LLM call stopped, in order (e.g. tool_use, end_turn, max_tokens)",
     )
     evaluations: list[EvaluationTable] = Field(
-        default_factory=list, description="The tables of an ``evaluate`` question"
+        default_factory=list, description="The table of an ``evaluation_plan``"
     )
+    evaluation_offer: EvaluationOffer | None = None
 
 
 class SearchRequest(BaseModel):
@@ -466,6 +482,7 @@ def _query_response(result: dict[str, Any]) -> "QueryResponse":
         tool_calls=result.get("tool_calls", []),
         stop_reasons=result.get("stop_reasons", []),
         evaluations=result.get("evaluations", []),
+        evaluation_offer=result.get("evaluation_offer"),
     )
 
 
@@ -822,7 +839,10 @@ def create_router(app_state: Any) -> APIRouter:
 
         try:
             result = await app_state.rlm_engine.query(
-                request.question, history=history, evaluate=request.evaluate
+                request.question,
+                history=history,
+                offer_evaluation=request.offer_evaluation,
+                evaluation_plan=request.evaluation_plan,
             )
         except Exception as e:
             raise _llm_http_error(e, "Query") from e
@@ -852,7 +872,11 @@ def create_router(app_state: Any) -> APIRouter:
             progress = ProgressTracer(emit)
             tracer = progress if engine.tracer is None else MultiTracer([engine.tracer, progress])
             return engine.query(
-                request.question, history=history, tracer=tracer, evaluate=request.evaluate
+                request.question,
+                history=history,
+                tracer=tracer,
+                offer_evaluation=request.offer_evaluation,
+                evaluation_plan=request.evaluation_plan,
             )
 
         start = {

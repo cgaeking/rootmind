@@ -148,9 +148,7 @@ How to work:
    letters of a sender, "how many", "never miss one"), a search is not enough: it shows only the
    best hits. Use list_documents with `contains` and follow `offset` until the list is complete.
    Say in the answer how many documents matched and how many of them you read, and never call a
-   sum or a history complete when you did not read them all. When there are more than you can
-   read, tell the user about "Evaluate all" ("Alle auswerten") next to the question field of the
-   RootMind app: it reads every one.
+   sum or a history complete when you did not read them all.
 6. For large documents (more than 50,000 characters) read targeted windows around known hits
    instead of paging through unrelated parts.
 
@@ -651,17 +649,22 @@ class _Usage:
     # How many references and read windows there were before the last tool turn.
     turn_start: tuple[int, int] = (0, 0)
     trace: "QuestionTrace | None" = None
-    # "Evaluate all" is on for this question; its tables so far.
-    evaluate: bool = False
+    # The model may offer to evaluate every matching document; what it offered.
+    may_offer: bool = False
+    offer: dict[str, Any] | None = None
+    # The offer the user agreed to with this question, and its table.
+    plan: dict[str, Any] | None = None
     evaluations: list[evaluation.Evaluation] = field(default_factory=list)
 
     @property
     def tools(self) -> list[dict[str, Any]]:
-        return [*tools.TOOLS, evaluation.TOOL] if self.evaluate else tools.TOOLS
+        return [*tools.TOOLS, evaluation.OFFER_TOOL] if self.may_offer else tools.TOOLS
 
     @property
     def system_prompt(self) -> str:
-        return SYSTEM_PROMPT + evaluation.PROMPT if self.evaluate else SYSTEM_PROMPT
+        if self.plan is not None:
+            return SYSTEM_PROMPT + evaluation.PROMPT
+        return SYSTEM_PROMPT + evaluation.OFFER_PROMPT if self.may_offer else SYSTEM_PROMPT
 
     def record(self, tokens: int, stop_reason: str | None) -> None:
         self.tokens += tokens
@@ -1128,8 +1131,11 @@ class KnowledgeBaseEngine:
                     is_error=True,
                 )
             else:
-                if name == evaluation.TOOL_NAME and usage.evaluate:
+                if usage.plan is not None and raw_args is usage.plan:
                     result = await self._evaluate(raw_args, ctx, usage, span)
+                elif name == evaluation.OFFER_TOOL_NAME and usage.may_offer:
+                    result, offer = await evaluation.offer(raw_args, self.db, ctx)
+                    usage.offer = offer or usage.offer
                 else:
                     result = await self._run_tool(name, raw_args, ctx)
                 usage.tool_chars += len(result.text)
@@ -1238,7 +1244,8 @@ class KnowledgeBaseEngine:
         history: list[dict[str, str]] | None = None,
         trace_tags: dict[str, Any] | None = None,
         tracer: "Tracer | None" = None,
-        evaluate: bool = False,
+        offer_evaluation: bool = False,
+        evaluation_plan: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Answer a question with the agentic tool-use loop.
 
@@ -1253,12 +1260,15 @@ class KnowledgeBaseEngine:
                 run); ignored without a tracer.
             tracer: Tracer for this question instead of the engine's (for
                 example the engine's combined with a live progress report).
-            evaluate: Let the model evaluate every matching document one by one
-                (:mod:`.evaluation`), with one more model call per document.
+            offer_evaluation: Let the model offer to evaluate every matching
+                document one by one (:mod:`.evaluation`). Nothing is evaluated.
+            evaluation_plan: The ``plan`` of such an offer the user agreed to:
+                run it, with at least one model call per document, and answer
+                from its result.
 
         Returns:
             ``{"answer", "sources", "tokens_used", "tool_calls", "stop_reasons",
-            "evaluations"}``;
+            "evaluations", "evaluation_offer"}``;
             ``stop_reasons`` lists why each LLM call of the loop stopped. With a
             tracer, also ``trace_id``.
 
@@ -1272,7 +1282,7 @@ class KnowledgeBaseEngine:
         if max_iterations is None:
             max_iterations = self.config.llm.max_iterations
 
-        usage = _Usage(evaluate=evaluate)
+        usage = _Usage(may_offer=offer_evaluation and evaluation_plan is None, plan=evaluation_plan)
         tracer = tracer if tracer is not None else self._tracer
         if tracer is not None:
             usage.trace = tracer.question(
@@ -1293,14 +1303,17 @@ class KnowledgeBaseEngine:
                 if standalone_question != question:
                     logger.info(f"Condensed follow-up: {question!r} -> {standalone_question!r}")
 
+            prompt = standalone_question
+            if usage.plan is not None:
+                [result] = await self._run_turn_tools(
+                    [(evaluation.TOOL_NAME, usage.plan)], ctx, usage
+                )
+                prompt += f"\n\nResult of the evaluation:\n{result.text}"
+
             if provider == "anthropic":
-                answer = await self._loop_anthropic(
-                    client, standalone_question, ctx, max_iterations, usage
-                )
+                answer = await self._loop_anthropic(client, prompt, ctx, max_iterations, usage)
             elif provider in OPENAI_COMPATIBLE:
-                answer = await self._loop_openai(
-                    client, standalone_question, ctx, max_iterations, usage
-                )
+                answer = await self._loop_openai(client, prompt, ctx, max_iterations, usage)
             else:
                 raise ValueError(f"Unsupported LLM provider: {provider}")
 
@@ -1339,6 +1352,7 @@ class KnowledgeBaseEngine:
             "tool_calls": ctx.tool_calls,
             "stop_reasons": usage.stop_reasons,
             "evaluations": [e.as_dict() for e in usage.evaluations],
+            "evaluation_offer": usage.offer,
         }
         if usage.trace is not None:
             usage.trace.end(
@@ -1387,7 +1401,7 @@ class KnowledgeBaseEngine:
                 "messages": messages,
                 **self._effort_kwargs("anthropic", quirks),
             }
-            if iteration == 0:
+            if iteration == 0 and usage.plan is None:
                 # Force a real search before any text answer on the first call
                 # only. Some models default to a trained "I don't have access
                 # to that" refusal on questions that sound like they're about
@@ -1429,6 +1443,7 @@ class KnowledgeBaseEngine:
                 answer_text = _anthropic_text(response)
                 if (
                     iteration == 0
+                    and usage.plan is None
                     and not forced
                     and not nudged
                     and response.stop_reason == "end_turn"
@@ -1546,7 +1561,7 @@ class KnowledgeBaseEngine:
                 "messages": messages,
                 **self._effort_kwargs(provider, quirks),
             }
-            if iteration == 0:
+            if iteration == 0 and usage.plan is None:
                 # See the matching comment in _loop_anthropic: force a real
                 # search before any text answer on the first call only, so a
                 # model's trained privacy-refusal reflex can't skip the tool
@@ -1583,7 +1598,7 @@ class KnowledgeBaseEngine:
             # No tool calls -> final answer. "length" means the output token
             # limit cut it off; "content_filter" usually leaves no text.
             if not msg.tool_calls:
-                if iteration == 0 and not forced and not nudged:
+                if iteration == 0 and usage.plan is None and not forced and not nudged:
                     # No forced tool call here (see above): ask once more, with
                     # an explicit instruction, before accepting an answer that
                     # never looked at the documents.

@@ -1,4 +1,4 @@
-import type { Evaluation, QuerySource, StepRead } from "./api";
+import type { Evaluation, EvaluationOffer, QuerySource, StepRead } from "./api";
 
 export type Role = "user" | "assistant";
 
@@ -7,8 +7,10 @@ export interface StoredMessage {
   role: Role;
   text: string;
   sources?: QuerySource[];
-  /** The tables of a question asked with "Evaluate all". */
+  /** The table of a question for which "Evaluate all" was accepted. */
   evaluations?: Evaluation[];
+  /** "Evaluate all" as offered below this answer, with the question it is for. */
+  evaluationOffer?: EvaluationOffer & { question: string };
   error?: boolean;
   /** Render the text as markdown (LLM answers only). */
   md?: boolean;

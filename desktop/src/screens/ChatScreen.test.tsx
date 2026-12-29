@@ -116,22 +116,70 @@ describe("ChatScreen", () => {
     for (const run of Object.values(useRuns.getState().runs)) run.abort.abort();
   });
 
-  it("asks with Evaluate all for one question only", async () => {
-    act(() => useChatStore.getState().newChat());
-    renderChat();
-    const box = screen.getByLabelText("Evaluate all") as HTMLInputElement;
-    fireEvent.click(box);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Sum?" } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    });
-    await vi.waitFor(() => expect(pending).not.toBeNull());
-    expect(pending!.opts.evaluate).toBe(true);
-    expect(box.checked).toBe(false);
-    for (const run of Object.values(useRuns.getState().runs)) run.abort.abort();
+  describe("Evaluate all", () => {
+    const plan = { contains: ["Miller"], task: "Invoices", columns: [] };
 
-    fireEvent.click(screen.getByLabelText("Search only"));
-    expect(screen.queryByLabelText("Evaluate all")).toBeNull(); // a search evaluates nothing
+    async function showOffer() {
+      await useChatStore.getState().startConversation([
+        { id: 1, role: "user", text: "Sum?" },
+        {
+          id: 2,
+          role: "assistant",
+          text: "At least 10 EUR.",
+          evaluationOffer: { documents: 312, tokens: 1_234_567, plan, question: "Sum?" },
+        },
+      ]);
+      renderChat();
+    }
+
+    async function type(text: string) {
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      });
+      await vi.waitFor(() => expect(pending).not.toBeNull());
+    }
+
+    const asked = () => vi.mocked(rlm.askQuestionStream).mock.lastCall![0];
+
+    it("shows the cost and starts only on a click", async () => {
+      await showOffer();
+      expect(document.body.textContent).toContain("all 312 documents");
+      expect(document.body.textContent).toContain("about 1.2M tokens");
+      expect(pending).toBeNull();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Evaluate all" }));
+      });
+      await vi.waitFor(() => expect(pending).not.toBeNull());
+      expect(asked()).toBe("Sum?");
+      expect(pending!.opts.evaluationPlan).toEqual(plan);
+      expect(screen.getByText("Evaluate all 312 documents")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Evaluate all" })).toBeNull();
+
+      // Stopped: it can be started again.
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+      });
+      expect(await screen.findByRole("button", { name: "Evaluate all" })).toBeTruthy();
+    });
+
+    it("takes a typed yes", async () => {
+      await showOffer();
+      await type("Ja, bitte!");
+      expect(asked()).toBe("Sum?");
+      expect(pending!.opts.evaluationPlan).toEqual(plan);
+    });
+
+    it("answers another question normally and withdraws the offer", async () => {
+      await showOffer();
+      await type("Ja, aber nur 2026?");
+      expect(asked()).toBe("Ja, aber nur 2026?");
+      expect(pending!.opts.evaluationPlan).toBeUndefined();
+      await act(async () => pending!.answer("5 EUR."));
+      expect(await screen.findByText("5 EUR.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Evaluate all" })).toBeNull();
+    });
   });
 
   describe("source pages", () => {

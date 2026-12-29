@@ -464,7 +464,10 @@ export const labels = {
     openPageTitle: (n: number) => `Seite ${n} öffnen`,
     inputPlaceholder: "Frage eingeben … (Enter zum Senden, Shift+Enter = neue Zeile)",
     evaluateAll: "Alle auswerten",
-    evaluateAllTitle: "Liest jedes passende Dokument einzeln, für Summen und vollständige Listen",
+    evaluateAllOf: (n: number) => `Alle ${n.toLocaleString("de")} Dokumente auswerten`,
+    evaluationOffer: (n: number, tokens: number) =>
+      `Für ein vollständiges Ergebnis alle ${n.toLocaleString("de")} Dokumente einzeln lesen? Verbraucht etwa ` +
+      `${tokens.toLocaleString("de", { notation: "compact", maximumSignificantDigits: 2 })} Tokens.`,
     evaluation: {
       total: (column: string) => `Summe ${column}`,
       entries: (n: number) => (n === 1 ? "1 Eintrag" : `${n.toLocaleString("de")} Einträge`),
@@ -522,6 +525,7 @@ export const labels = {
       tool: (name: string) => `Führt ${name} aus`,
       hits: (n: number) => `${n} Treffer`,
       running: (time: string) => `läuft seit ${time}`,
+      offerEvaluation: "Zählt die passenden Dokumente",
       evaluate: "Wertet jedes passende Dokument aus",
       evaluated: (done: number, total: number) => `${done.toLocaleString("de")} von ${total.toLocaleString("de")}`,
       skipped: "nicht ausgeführt (Grenze erreicht)",

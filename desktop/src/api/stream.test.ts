@@ -129,6 +129,7 @@ describe("askQuestionStream", () => {
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
       question: "PTO?",
       history: [{ role: "user", text: "hi" }],
+      offer_evaluation: true,
     });
   });
 

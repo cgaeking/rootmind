@@ -218,6 +218,16 @@ function SourceList({
   );
 }
 
+const YES =
+  /^(ja|jo|jep|klar|gerne|bitte|okay|ok|yes|yep|yeah|sure|please|mach das|mach|do it|go ahead|alle auswerten|evaluate all)(?=$|[\s,.!])[\s,.!]*/i;
+
+/** Whether a typed reply says nothing but yes ("Ja, bitte"). */
+function isYes(text: string): boolean {
+  let rest = text.trim();
+  while (YES.test(rest)) rest = rest.replace(YES, "");
+  return rest === "";
+}
+
 export function ChatScreen() {
   useLanguage();
   const { conn } = useBackend();
@@ -227,8 +237,6 @@ export function ChatScreen() {
 
   const [input, setInput] = useState("");
   const [onlySearch, setOnlySearch] = useState(false);
-  // For one question only, since it costs a model call per document.
-  const [evaluateAll, setEvaluateAll] = useState(false);
   const [srcError, setSrcError] = useState<string | null>(null);
   // The hit whose e-mail is shown.
   const [mailId, setMailId] = useState<string | null>(null);
@@ -245,6 +253,8 @@ export function ChatScreen() {
   const run = useRuns((s) => (activeId ? s.runs[activeId] : undefined));
   const markRead = useRuns((s) => s.markRead);
   const loadingHere = run !== undefined;
+  // "Evaluate all" is open below the last answer only; the next question replaces it.
+  const offer = loadingHere ? undefined : messages[messages.length - 1]?.evaluationOffer;
 
   useEffect(() => {
     if (activeId) markRead(activeId);
@@ -278,8 +288,7 @@ export function ChatScreen() {
     if (!q || loadingHere) return;
     setInput("");
     const isQuestion = !onlySearch;
-    const evaluate = isQuestion && evaluateAll;
-    setEvaluateAll(false);
+    if (isQuestion && offer && isYes(q)) return acceptOffer(offer, q);
 
     // Add the question to the conversation it was typed in (a new one when
     // none is open); the run writes the answer there (state/runs.ts).
@@ -291,7 +300,17 @@ export function ChatScreen() {
         })
       : await startConversation([{ id: userId, role: "user", text: q }]);
     if (!conv) return; // deleted in the meantime
-    await runRequest(conv, q, isQuestion, evaluate);
+    await runRequest(conv, q, isQuestion);
+  }
+
+  /** Evaluate every document of an offer: only ever started by the user. */
+  async function acceptOffer(accepted: NonNullable<StoredMessage["evaluationOffer"]>, text: string) {
+    if (!active || loadingHere) return;
+    const conv = await updateConversation(active.id, (msgs) => [
+      ...msgs,
+      { id: nextId(msgs), role: "user", text },
+    ]);
+    if (conv) await runRequest(conv, accepted.question, true, accepted);
   }
 
   /** Update one message of conversation `convId` (not necessarily the one on screen). */
@@ -483,6 +502,17 @@ export function ChatScreen() {
             );
           })}
 
+          {offer && (
+            <div className={styles.offer}>
+              <span>{labels.chat.evaluationOffer(offer.documents, offer.tokens)}</span>
+              <Button
+                onClick={() => void acceptOffer(offer, labels.chat.evaluateAllOf(offer.documents))}
+                disabled={conn !== "online"}
+              >
+                {labels.chat.evaluateAll}
+              </Button>
+            </div>
+          )}
           {loadingHere && <ChatLoader />}
           {run?.question && run.steps.length > 0 && (
             <AgentSteps
@@ -507,16 +537,6 @@ export function ChatScreen() {
             rows={1}
           />
           <div className={styles.controls}>
-            {!onlySearch && (
-              <label className={styles.toggle} title={labels.chat.evaluateAllTitle}>
-                <input
-                  type="checkbox"
-                  checked={evaluateAll}
-                  onChange={(e) => setEvaluateAll(e.currentTarget.checked)}
-                />
-                {labels.chat.evaluateAll}
-              </label>
-            )}
             <label className={styles.toggle}>
               <input
                 type="checkbox"

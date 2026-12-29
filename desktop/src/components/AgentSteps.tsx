@@ -50,6 +50,8 @@ export function stepTitle(step: AgentStep, maxIterations: number): string {
       return t.info;
     case "get_statistics":
       return t.statistics;
+    case "offer_evaluation":
+      return t.offerEvaluation;
     case "evaluate_documents":
       return t.evaluate;
     default:
