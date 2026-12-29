@@ -511,7 +511,14 @@ def save_config(data: dict, config_path: str | Path | None = None) -> AppConfig:
 
         if llm_in.get("base_url") is not None:
             check_base_url(llm_in["base_url"])
-        for key in ("provider", "model", "base_url", "max_iterations", "max_tool_result_chars"):
+        for key in (
+            "provider",
+            "model",
+            "base_url",
+            "reasoning_effort",
+            "max_iterations",
+            "max_tool_result_chars",
+        ):
             if key in llm_in:
                 raw_llm[key] = llm_in[key]
         check_api_key(llm_in.get("api_key"))
