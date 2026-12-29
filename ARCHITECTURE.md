@@ -952,10 +952,11 @@ receives.
 
 | Guardrail | Value | Where |
 |---|---|---|
-| Model calls that may use tools | `llm.max_iterations`, default 10, at most 100 | `config.py`, `engine.py` |
+| Model calls that may use tools | `llm.max_iterations`, default 10, at most 1,000. The settings offer 10, 30 or the most (**Search effort**) | `config.py`, `engine.py` |
 | After the cap | One more call with tools declared but disabled (`tool_choice` none) and a prompt to answer from what was found; if that fails, a fixed message | `engine.py` |
 | Tool calls per model turn | 8 (`MAX_TOOL_CALLS_PER_TURN`); further calls in the same turn get an error result and do not run | `engine.py` |
-| Tool output per question | `llm.max_tool_result_chars`, default 200,000 characters, at most 2,000,000; after that, tool calls get an error result asking the model to answer | `config.py`, `engine.py` |
+| Tool output per question | `llm.max_tool_result_chars`, default 200,000 characters, at most 10,000,000 (more than models take in, so the context ends the search); after that, tool calls get an error result asking the model to answer | `config.py`, `engine.py` |
+| No progress | After 10 turns in a row (`MAX_IDLE_TURNS`) whose tool calls only failed or repeated earlier ones, the model has to answer | `engine.py` |
 | Model context full | When the provider rejects a request as too long, the last turn's tool results are replaced with a short note and the model answers from the earlier ones, without tools. Ollama reports no such error: it cuts the conversation itself | `engine.py` |
 | Timeout per LLM request | `llm.timeout_seconds`, default 120 s, passed to the SDK client with 1 retry (`LLM_MAX_RETRIES`); timeouts become `LLMTimeoutError` (REST: 504), other provider errors `LLMProviderError` (502) with a short message | `engine.py`, `api/routes.py` |
 | Missing API key | `LLMConfigError` before any call (REST: 400) | `engine.py` |
@@ -998,14 +999,22 @@ and every read window in the `ToolContext`:
 ### Evaluate all
 
 A question such as "add up all invoices of this customer" must not miss a
-document. With `evaluate: true` in the request (**Evaluate all** in the chat,
-off again after each question), the loop offers one more tool,
-`evaluate_documents` (`rlm_engine/evaluation.py`). MCP clients do not get it,
-since it needs a model of its own.
+document. Reading them all costs at least one model call per document, so
+only the user can start it (`rlm_engine/evaluation.py`):
 
-1. The model names the words to look for (with alternative spellings), what
-   counts as an entry, and the columns (text, date or amount).
-2. The program lists every matching document and gives each one, on its own
+1. Every question is answered by the normal loop first. When it needs every
+   matching document and more match than the model can read, the model calls
+   `offer_evaluation`, which reads nothing. It names the words to look for (with
+   alternative spellings), what counts as an entry, and the columns (text, date
+   or amount). The program counts the documents and refuses the offer when the
+   model can read them itself (up to five parts, see below). The response
+   carries the `evaluation_offer`: the number of documents, a rough estimate of
+   the tokens and the plan. The tool exists only for requests with
+   `offer_evaluation: true`, which the chat sends; the CLI and MCP clients do
+   not get it.
+2. The chat shows the offer below the answer. When the user agrees, it sends the
+   question again with the plan (`evaluation_plan`). The program lists every
+   matching document and gives each one, on its own
    and without any tools, to the model, which replies with its entries as
    JSON. Documents over 20,000 characters are read in parts that overlap by
    3,000. A document can hold many entries, such as a scanned folder. Four documents are read at a time.
@@ -1020,7 +1029,7 @@ not appear in the text as written (`check`), rows that repeat another one
 (`duplicate`, included in the totals), and documents without readable text,
 which no word can find. Exact copies of a document are read once.
 
-At most 1,000 documents or 2,000 parts are evaluated per call, and more is
+At most 1,000 documents or 2,000 parts are evaluated at once, and more is
 refused with a request to narrow it down. An evaluation costs at least one
 model call per document. A failed call is repeated after 5 and 20 seconds;
 after five failures in a row the rest counts as not read. The stream reports

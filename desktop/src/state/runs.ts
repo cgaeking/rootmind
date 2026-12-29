@@ -121,16 +121,17 @@ export function cancelRun(convId: string) {
 }
 
 /**
- * Ask `q` in conversation `conv`, whose last message is the question itself,
- * and write the answer (or the error or cancel note) there when it arrives.
- * With `evaluate`, the model may read every matching document one by one.
+ * Ask `q` in conversation `conv`, whose last message is the user's (the
+ * question itself, or the consent to `accepted`), and write the answer (or the
+ * error or cancel note) there when it arrives. With `accepted`, an offer the
+ * user agreed to, every document of it is read one by one.
  * Returns when the request has ended.
  */
 export async function runRequest(
   conv: Conversation,
   q: string,
   isQuestion: boolean,
-  evaluate = false,
+  accepted?: StoredMessage["evaluationOffer"],
 ): Promise<void> {
   const convId = conv.id;
   if (isRunning(convId)) return;
@@ -189,7 +190,7 @@ export async function runRequest(
         .map((m) => ({ role: m.role, text: m.text }));
       const res = await askQuestionStream(q, {
         history,
-        evaluate,
+        evaluationPlan: accepted?.plan,
         signal: abort.signal,
         onStart: (start) => patchRun(convId, (r) => ({ ...r, maxIterations: start.max_iterations })),
         onStep: (event) =>
@@ -201,6 +202,7 @@ export async function runRequest(
         text: res.answer,
         sources: res.sources,
         ...(res.evaluations?.length ? { evaluations: res.evaluations } : {}),
+        ...(res.evaluation_offer ? { evaluationOffer: { ...res.evaluation_offer, question: q } } : {}),
         md: true,
       });
     }
@@ -221,6 +223,8 @@ export async function runRequest(
             error: true,
           },
     );
+    // Stopped or failed: it can be started again.
+    if (accepted) assistant.evaluationOffer = accepted;
   }
 
   try {

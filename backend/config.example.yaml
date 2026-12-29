@@ -13,8 +13,8 @@ llm:
   #   anthropic: ""
   # Timeout for each LLM call, in seconds.
   timeout_seconds: 120
-  # How long one question may search: model calls that may use tools (1-100),
-  # and characters of tool output (10000-2000000). Higher finds more, but takes
+  # How long one question may search: model calls that may use tools (1-1000),
+  # and characters of tool output (10000-10000000). Higher finds more, but takes
   # longer and costs more.
   max_iterations: 10
   max_tool_result_chars: 200000

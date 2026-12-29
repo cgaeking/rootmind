@@ -292,11 +292,9 @@ export const labels = {
       xhigh: "Sehr hoch",
       max: "Maximal",
     },
-    roundsLabel: "Suchrunden pro Frage",
-    roundsHint: "Mehr Runden finden mehr, dauern aber länger und kosten mehr.",
-    readingLabel: "Lesemenge pro Frage",
-    readingAmount: (chars: number, pages: number) =>
-      `${chars.toLocaleString("de-DE")} Zeichen (rund ${pages} Seiten)`,
+    searchEffort: "Suchaufwand",
+    searchEffortHint: "Beeinflusst die maximale Anzahl von Suchrunden und Lesemenge pro Frage.",
+    searchEfforts: ["Standard", "Ultra", "Max"],
     modelChecking: "Modell wird geprüft …",
     modelOk: "Modell geprüft ✓",
     modelDropped: (from: string, to: string) =>
@@ -464,7 +462,10 @@ export const labels = {
     openPageTitle: (n: number) => `Seite ${n} öffnen`,
     inputPlaceholder: "Frage eingeben … (Enter zum Senden, Shift+Enter = neue Zeile)",
     evaluateAll: "Alle auswerten",
-    evaluateAllTitle: "Liest jedes passende Dokument einzeln, für Summen und vollständige Listen",
+    evaluateAllOf: (n: number) => `Alle ${n.toLocaleString("de")} Dokumente auswerten`,
+    evaluationOffer: (n: number, tokens: number) =>
+      `Für ein vollständiges Ergebnis alle ${n.toLocaleString("de")} Dokumente einzeln lesen? Verbraucht etwa ` +
+      `${tokens.toLocaleString("de", { notation: "compact", maximumSignificantDigits: 2 })} Tokens.`,
     evaluation: {
       total: (column: string) => `Summe ${column}`,
       entries: (n: number) => (n === 1 ? "1 Eintrag" : `${n.toLocaleString("de")} Einträge`),
@@ -506,7 +507,8 @@ export const labels = {
         n === 1 ? `So wurde gesucht: 1 Schritt, ${time}` : `So wurde gesucht: ${n} Schritte, ${time}`,
       liveSummary: (n: number, time: string) =>
         n === 1 ? `Arbeitet: 1 Schritt, ${time}` : `Arbeitet: ${n} Schritte, ${time}`,
-      modelLoop: (iteration: number, max: number) => `Denkt nach (Schritt ${iteration} von max. ${max})`,
+      modelLoop: (iteration: number, max: number) =>
+        max < 1_000 ? `Denkt nach (Schritt ${iteration} von max. ${max})` : `Denkt nach (Schritt ${iteration})`,
       modelCondense: "Formuliert die Folgefrage um",
       modelFallback: "Formuliert die Antwort aus dem Gefundenen",
       search: (query: string) => `Sucht „${query}“`,
@@ -522,6 +524,7 @@ export const labels = {
       tool: (name: string) => `Führt ${name} aus`,
       hits: (n: number) => `${n} Treffer`,
       running: (time: string) => `läuft seit ${time}`,
+      offerEvaluation: "Zählt die passenden Dokumente",
       evaluate: "Wertet jedes passende Dokument aus",
       evaluated: (done: number, total: number) => `${done.toLocaleString("de")} von ${total.toLocaleString("de")}`,
       skipped: "nicht ausgeführt (Grenze erreicht)",

@@ -8,7 +8,6 @@ import threading
 
 import pytest
 from fakes import FakeAnthropic, FakeOpenAI, anthropic_response, openai_response, text, tool_use
-from fakes import openai_tool_call as openai_call
 from helpers import make_engine
 
 from rootmind import tools
@@ -256,40 +255,95 @@ async def test_too_many_documents_are_refused(repo, monkeypatch):
     assert result.is_error and "Narrow it down" in result.text
 
 
-async def test_the_question_loop_offers_it_only_when_turned_on(app_config, repo):
-    add(repo, "r.txt", "Miller invoice 10,00")
+async def test_an_offer_counts_and_reads_nothing(repo):
+    for i in range(6):
+        add(repo, f"r{i}.txt", f"Miller invoice {i}")
+    ctx = tools.ToolContext(allowed_connectors=frozenset({"docs"}))
+    result, offer = await evaluation.offer(ARGS, repo, ctx)
+    assert offer["documents"] == 6 and offer["plan"] == ARGS
+    assert 6 * 1_500 < offer["tokens"] < 6 * 1_600
+    assert "not complete" in result.text
+    assert ctx.referenced == []
+
+
+async def test_a_few_documents_are_not_offered(repo):
+    for i in range(5):
+        add(repo, f"r{i}.txt", f"Miller invoice {i}")
+    ctx = tools.ToolContext(allowed_connectors=frozenset({"docs"}))
+    result, offer = await evaluation.offer(ARGS, repo, ctx)
+    assert offer is None and "Read them all yourself" in result.text
+
+    # One long scanned folder is worth it.
+    add(repo, "folder.pdf", "Miller invoice " + "x" * 150_000)
+    _, offer = await evaluation.offer(ARGS, repo, ctx)
+    assert offer["documents"] == 6
+
+
+async def test_the_model_can_only_offer_it(app_config, repo):
+    for i in range(6):
+        add(repo, f"r{i}.txt", f"Miller invoice {i},00")
     app_config.connectors[0].name = "docs"
-    call = anthropic_response(tool_use("t1", evaluation.TOOL_NAME, ARGS))
-    extraction = anthropic_response(text(reply(("2026-01-01", "10.00"))))
-    fake = FakeAnthropic([call, extraction, anthropic_response(text("One invoice."))])
+    responses = [
+        anthropic_response(
+            tool_use("t1", evaluation.OFFER_TOOL_NAME, ARGS),
+            tool_use("t2", evaluation.TOOL_NAME, ARGS),
+        ),
+        anthropic_response(text("Not complete.")),
+    ]
+    fake = FakeAnthropic(list(responses))
+    result = await make_engine(app_config, repo, fake).query("q", offer_evaluation=True)
 
-    result = await make_engine(app_config, repo, fake).query("q", evaluate=True)
-
-    assert fake.calls[0]["tools"][-1] == evaluation.TOOL
-    assert fake.calls[0]["system"] == SYSTEM_PROMPT + evaluation.PROMPT
-    assert "tools" not in fake.calls[1]  # reading a document cannot call anything
-    assert result["evaluations"][0]["totals"][0]["sum"] == "10.00"
-    assert result["sources"][0]["file_name"] == "r.txt"
-    assert result["tokens_used"] == 45
-
-    fake = FakeAnthropic([call, anthropic_response(text("No."))])
-    result = await make_engine(app_config, repo, fake).query("q")
-    assert fake.calls[0]["tools"] == tools.TOOLS
-    assert "unknown tool" in fake.calls[1]["messages"][-1]["content"][0]["content"]
+    assert fake.calls[0]["tools"][-1] == evaluation.OFFER_TOOL
+    assert fake.calls[0]["system"] == SYSTEM_PROMPT + evaluation.OFFER_PROMPT
+    results = [r["content"] for r in fake.calls[1]["messages"][-1]["content"]]
+    assert results[0].startswith("Offered: 6 documents") and "unknown tool" in results[1]
+    assert len(fake.calls) == 2  # no document was read
+    assert result["evaluation_offer"]["plan"] == ARGS
     assert result["evaluations"] == []
 
+    # A client that cannot show an offer does not get one.
+    fake = FakeAnthropic(list(responses))
+    result = await make_engine(app_config, repo, fake).query("q")
+    assert fake.calls[0]["tools"] == tools.TOOLS
+    assert fake.calls[0]["system"] == SYSTEM_PROMPT
+    assert "unknown tool" in fake.calls[1]["messages"][-1]["content"][0]["content"]
+    assert result["evaluation_offer"] is None
 
-async def test_openai_compatible_providers(app_config, repo):
+
+async def test_an_agreed_plan_runs_before_the_answer(app_config, repo):
     add(repo, "r.txt", "Miller invoice 10,00")
-    app_config.llm.provider, app_config.llm.model = "openai", "gpt-test"
+    app_config.connectors[0].name = "docs"
+    extraction = anthropic_response(text(reply(("2026-01-01", "10.00"))))
+    fake = FakeAnthropic([extraction, anthropic_response(text("One invoice."))])
+
+    result = await make_engine(app_config, repo, fake).query(
+        "q", offer_evaluation=True, evaluation_plan=ARGS
+    )
+
+    assert "tools" not in fake.calls[0]  # reading a document cannot call anything
+    assert fake.calls[1]["system"] == SYSTEM_PROMPT + evaluation.PROMPT
+    assert fake.calls[1]["tools"] == tools.TOOLS
+    assert "tool_choice" not in fake.calls[1]  # the documents are read, no search is forced
+    assert "Total Amount: 10.00 EUR" in fake.calls[1]["messages"][0]["content"]
+    assert result["answer"] == "One invoice."
+    assert result["evaluations"][0]["totals"][0]["sum"] == "10.00"
+    assert result["evaluation_offer"] is None
+    assert result["sources"][0]["file_name"] == "r.txt"
+    assert result["tokens_used"] == 30
+
+
+@pytest.mark.parametrize("provider", ["openai", "ollama"])
+async def test_openai_compatible_providers(app_config, repo, provider):
+    add(repo, "r.txt", "Miller invoice 10,00")
+    app_config.llm.provider, app_config.llm.model = provider, "gpt-test"
     fake = FakeOpenAI(
         [
-            openai_response(tool_calls=[openai_call("c1", evaluation.TOOL_NAME, ARGS)]),
             openai_response(content=reply(("2026-01-01", "10.00"))),
             openai_response(content="One invoice."),
         ]
     )
-    result = await make_engine(app_config, repo, fake).query("q", evaluate=True)
-    assert fake.calls[0]["tools"][-1]["function"]["name"] == evaluation.TOOL_NAME
-    assert fake.calls[1]["messages"][0]["content"] == evaluation.EXTRACT_SYSTEM
+    result = await make_engine(app_config, repo, fake).query("q", evaluation_plan=ARGS)
+    assert fake.calls[0]["messages"][0]["content"] == evaluation.EXTRACT_SYSTEM
+    assert "tool_choice" not in fake.calls[1]
+    assert result["answer"] == "One invoice."
     assert result["evaluations"][0]["rows"][0]["file_name"] == "r.txt"

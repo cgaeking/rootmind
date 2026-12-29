@@ -78,21 +78,22 @@ export interface QueryTurn {
 }
 
 /**
- * The request of a question, with `history` and `evaluate` only when used. The
- * backend condenses follow-ups into a standalone question and caps the history.
+ * The request of a question, with `history` and the evaluation plan only when
+ * used. The backend condenses follow-ups into a standalone question and caps
+ * the history. The app can show an offer to evaluate all, so it asks for one.
  */
-function queryBody(question: string, opts?: { history?: QueryTurn[]; evaluate?: boolean }) {
+function queryBody(question: string, opts?: Pick<AskStreamOptions, "history" | "evaluationPlan">) {
   return JSON.stringify({
     question,
     ...(opts?.history?.length ? { history: opts.history } : {}),
-    ...(opts?.evaluate ? { evaluate: true } : {}),
+    ...(opts?.evaluationPlan ? { evaluation_plan: opts.evaluationPlan } : { offer_evaluation: true }),
   });
 }
 
 /** Ask a question about the indexed documents (POST /query, the agent loop). */
 export const askQuestion = (
   question: string,
-  opts?: { history?: QueryTurn[]; evaluate?: boolean; signal?: AbortSignal },
+  opts?: Pick<AskStreamOptions, "history" | "evaluationPlan" | "signal">,
 ) =>
   api<QueryResponse>(
     "/query",
@@ -111,8 +112,8 @@ export const QUERY_STREAM_IDLE_TIMEOUT_MS = 2 * 60_000;
 
 export interface AskStreamOptions {
   history?: QueryTurn[];
-  /** Let the model evaluate every matching document one by one. */
-  evaluate?: boolean;
+  /** The plan of an offer the user accepted: every document of it is read one by one. */
+  evaluationPlan?: Record<string, unknown>;
   signal?: AbortSignal;
   /** The iteration limit, provider and model, before the first step. */
   onStart?: (start: QueryStreamStart) => void;

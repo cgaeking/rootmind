@@ -211,7 +211,7 @@ def test_question_budget_is_saved_applied_and_bounded(api, rlm_home):
     llm = api.get("/config").json()["llm"]
     assert (llm["max_iterations"], llm["max_tool_result_chars"]) == (10, 200_000)
 
-    budget = {"max_iterations": 30, "max_tool_result_chars": 400_000}
+    budget = {"max_iterations": 30, "max_tool_result_chars": 600_000}
     assert api.post("/config", json={"llm": budget}).status_code == 200
 
     saved = _saved(rlm_home)["llm"]
@@ -219,8 +219,12 @@ def test_question_budget_is_saved_applied_and_bounded(api, rlm_home):
     llm = api.get("/config").json()["llm"]
     assert {key: llm[key] for key in budget} == budget
 
+    # "Max" in the settings (SEARCH_EFFORTS in SettingsScreen.tsx).
+    most = {"max_iterations": 1_000, "max_tool_result_chars": 10_000_000}
+    assert api.post("/config", json={"llm": most}).status_code == 200
+
     assert api.post("/config", json={"llm": {"max_iterations": 0}}).status_code == 422
-    too_much = {"max_tool_result_chars": 10_000_000}
+    too_much = {"max_tool_result_chars": 10_000_001}
     assert api.post("/config", json={"llm": too_much}).status_code == 422
 
 

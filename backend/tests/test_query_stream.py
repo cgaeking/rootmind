@@ -219,13 +219,12 @@ def test_stream_reports_the_progress_and_table_of_an_evaluation(api, use_fake):
     entries = '{"entries": [{"page": null, "values": {"Days": "21"}}]}'
     use_fake(
         [
-            anthropic_response(tool_use("t1", "evaluate_documents", args)),
             anthropic_response(text(entries)),
             anthropic_response(text("21 days.")),
         ]
     )
 
-    response = api.post("/query/stream", json={"question": "Days off?", "evaluate": True})
+    response = api.post("/query/stream", json={"question": "Days off?", "evaluation_plan": args})
 
     events = _parse(response.text)
     progress = [(s["done"], s["total"]) for s in _steps(events) if s["type"] == "tool_progress"]

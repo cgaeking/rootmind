@@ -333,8 +333,9 @@ curl -X POST http://127.0.0.1:8000/query \
 ```
 
 The response contains `answer`, `sources` (with `page` where known),
-`tool_calls` and `tokens_used`. With `"evaluate": true`, the model may read
-every matching document one by one, and `evaluations` holds the tables (see
+`tool_calls` and `tokens_used`. With `"offer_evaluation": true`, the model may
+offer to read every matching document one by one (`evaluation_offer`); its
+`plan`, sent as `evaluation_plan`, runs it, and `evaluations` holds the table (see
 [Evaluate all](../ARCHITECTURE.md#evaluate-all)). The question, search snippets and document
 excerpts go to the provider you configured; see [SECURITY.md](../SECURITY.md).
 

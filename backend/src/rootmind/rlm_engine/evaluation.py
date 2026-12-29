@@ -7,8 +7,12 @@ lets the model read each one on its own and note its entries (a date, an
 amount, ...), and adds up the amounts itself. Whatever was not read is
 reported by name instead of being left out silently.
 
-The question loop offers this as one more tool, :data:`TOOL`, only when the
-user turned it on for the question: it makes one model call per document.
+It makes at least one model call per document, so the model cannot start it.
+A question is always answered by a normal search first. When it needs every
+document and more match than a search can read, the model plans the evaluation
+with :data:`OFFER_TOOL`, which only counts (:func:`offer`). The app shows the
+plan and its cost below the answer, and :func:`evaluate` runs it when the user
+agrees.
 """
 
 from __future__ import annotations
@@ -33,10 +37,13 @@ from ..tools import ToolContext, ToolInputError, ToolResult
 logger = logging.getLogger(__name__)
 
 TOOL_NAME = "evaluate_documents"
+OFFER_TOOL_NAME = "offer_evaluation"
 
 # Bounds of one evaluation. Beyond them the model is told to narrow it down.
 MAX_DOCUMENTS = 1_000
 MAX_PARTS = 2_000
+# Up to this many parts, the model reads the documents itself instead of offering it.
+MAX_PARTS_TO_READ = 5
 MAX_COLUMNS = 8
 MAX_ALTERNATIVES = 20
 # A long document (a scanned folder in one file) is read in parts of this size,
@@ -52,18 +59,22 @@ RETRY_DELAYS_SECONDS = (5.0, 20.0)
 MAX_FAILURES_IN_A_ROW = 5
 # What the model gets back of the table; the user gets all of it.
 MAX_RESULT_CHARS = 20_000
+# For the estimate the user sees: German and English text, and what every call adds
+# (instructions, the end of the part before, the reply).
+CHARS_PER_TOKEN = 3.5
+EXTRA_TOKENS_PER_PART = 1_500
 
 COLUMN_TYPES = ("text", "date", "amount")
 
-TOOL: dict[str, Any] = {
-    "name": TOOL_NAME,
+OFFER_TOOL: dict[str, Any] = {
+    "name": OFFER_TOOL_NAME,
     "description": (
-        "Read EVERY document that contains the given words, one by one, and collect its entries "
-        "in a table: one row per invoice, letter or other item, with the columns you name. The "
-        "program reads the documents, adds up the amounts and reports documents it could not "
-        "read. Use it for sums, complete lists and histories. The user sees the whole table and "
-        "the totals below your answer. It takes one model call per document, so call it once, "
-        "with the right words: check them with search_documents or list_documents first."
+        "Offer the user to have EVERY document that contains the given words read one by one, "
+        "with its entries collected in a table: one row per invoice, letter or other item, with "
+        "the columns you name, and amounts added up by the program. This call reads nothing. It "
+        "counts the documents, and the user decides below your answer. It costs the user many "
+        "tokens, so it is rarely right: only for a sum, a complete list or a history over more "
+        "documents than you can read."
     ),
     "input_schema": {
         "type": "object",
@@ -115,18 +126,31 @@ TOOL: dict[str, Any] = {
     },
 }
 
+OFFER_PROMPT = """
+
+Reading every document one by one (offer_evaluation):
+- Most questions do not need it. Never offer it when your search answers the question, when one or
+  a few documents hold the answer, or just because there are more hits.
+- Offer it only when both are true: the answer is wrong or incomplete unless every matching
+  document was read (a sum over all invoices, all letters of a sender, a complete history), and
+  more documents match than you read.
+- Search first, as for every question. Find out with list_documents which words and spellings the
+  documents use, then call offer_evaluation once and answer with what you found so far.
+- Say in the answer that it is not complete. Do not ask the user whether to evaluate and do not
+  name a price: the app does that below your answer.
+- Scanned text has reading errors, so a name can be misspelled in it. When the user names a folder
+  or period, offer all of it with a filter and an empty contains, and describe in the task what
+  counts."""
+
 PROMPT = """
 
-The user turned on "Evaluate all" for this question:
-- Find out with search_documents or list_documents which words and spellings the documents use,
-  then call evaluate_documents once.
+The user agreed to have every matching document evaluated for this question. The program has done
+it, and the result is below the question:
 - The program shows the user the whole table and the totals below your answer. Do not repeat the
   table and do not calculate sums yourself; take them from the result.
 - Say how many documents were read. Name what is missing or uncertain: documents that could not
   be read, pages without readable text, entries marked to check, possible duplicates.
-- Scanned text has reading errors, so a name can be misspelled in it. When the user names a folder
-  or period, evaluate all of it with a filter and an empty contains, and describe in the task what
-  counts."""
+- Use the other tools only if the question asks for something the result does not contain."""
 
 EXTRACT_SYSTEM = """You read one document, or one part of it, and note the entries a table needs.
 
@@ -453,24 +477,25 @@ def _totals(rows: list[dict[str, Any]], columns: list[Column]) -> list[dict[str,
     return totals
 
 
-async def evaluate(
-    raw_args: Any,
-    repo: DocumentRepository,
-    ctx: ToolContext,
-    complete: Complete,
-    progress: Progress,
-    retry_on: tuple[type[Exception], ...],
-    connectors: list[ConnectorConfig],
-) -> tuple[ToolResult, Evaluation | None]:
-    """Run one ``evaluate_documents`` call: the result for the model, and the table.
+@dataclass
+class _Plan:
+    """Checked arguments and the documents they match."""
 
-    Invalid arguments become an error result, like those of the other tools.
-    ``complete`` makes one model call; its ``retry_on`` errors are tried again
-    and then cost only the document they happened on.
-    """
+    args: dict[str, Any]
+    columns: list[Column]
+    task: str
+    filters: dict[str, Any]
+    docs: list[dict[str, Any]]
+    parts: int
+
+
+async def _plan(
+    tool: str, raw_args: Any, repo: DocumentRepository, ctx: ToolContext
+) -> _Plan | ToolResult:
+    """Check the arguments and list the documents, or say why nothing can be evaluated."""
     try:
         args = tools.parse_arguments(raw_args)
-        ctx.tool_calls.append({"tool": TOOL_NAME, "input": args})
+        ctx.tool_calls.append({"tool": tool, "input": args})
         columns = _columns(args.get("columns"))
         contains = _contains(args.get("contains"))
         task = str(args.get("task") or "").strip()
@@ -481,30 +506,79 @@ async def evaluate(
         if not contains and not narrowed:
             raise ToolInputError("give words in 'contains' or set a filter")
     except ToolInputError as e:
-        return ToolResult(f"Error: invalid arguments for '{TOOL_NAME}': {e}", is_error=True), None
+        return ToolResult(f"Error: invalid arguments for '{tool}': {e}", is_error=True)
 
     if contains:
         filters["contains"] = contains
     docs = await asyncio.to_thread(repo.list_documents, limit=MAX_DOCUMENTS + 1, **filters)
     parts = sum(math.ceil((d["content_length"] or 1) / PART_CHARS) for d in docs)
     if not docs:
-        return ToolResult("No documents match. Nothing was evaluated."), None
+        return ToolResult("No documents match. There is nothing to evaluate.")
     if len(docs) > MAX_DOCUMENTS or parts > MAX_PARTS:
+        return ToolResult(
+            f"Error: not possible. More than {MAX_DOCUMENTS:,} documents match, or they are too "
+            "long to read in one go. Narrow it down with more words, a folder or a period, "
+            "or ask the user which part they need.",
+            is_error=True,
+        )
+    return _Plan(args, columns, task, filters, docs, parts)
+
+
+async def offer(
+    raw_args: Any, repo: DocumentRepository, ctx: ToolContext
+) -> tuple[ToolResult, dict[str, Any] | None]:
+    """Run one ``offer_evaluation`` call: the result for the model, and the offer for the user.
+
+    Makes no model call. The offer holds the number of ``documents``, a rough
+    estimate of the ``tokens`` and the ``plan`` that :func:`evaluate` takes.
+    """
+    plan = await _plan(OFFER_TOOL_NAME, raw_args, repo, ctx)
+    if isinstance(plan, ToolResult):
+        return plan, None
+    count = len(plan.docs)
+    if plan.parts <= MAX_PARTS_TO_READ:
         return (
             ToolResult(
-                f"Error: not run. More than {MAX_DOCUMENTS:,} documents match, or they are too "
-                "long to read in one go. Narrow it down with more words, a folder or a period, "
-                "or ask the user which part they need.",
-                is_error=True,
+                f"Not offered: only {count} documents match. Read them all yourself with "
+                "read_document and answer the question."
             ),
             None,
         )
+    chars = sum(d["content_length"] or 0 for d in plan.docs)
+    tokens = round(chars / CHARS_PER_TOKEN) + plan.parts * EXTRA_TOKENS_PER_PART
+    return (
+        ToolResult(
+            f"Offered: {count:,} documents match. The user decides below your answer whether they "
+            "are all read. Now answer with what you found, and say that it is not complete."
+        ),
+        {"documents": count, "tokens": tokens, "plan": plan.args},
+    )
 
+
+async def evaluate(
+    raw_args: Any,
+    repo: DocumentRepository,
+    ctx: ToolContext,
+    complete: Complete,
+    progress: Progress,
+    retry_on: tuple[type[Exception], ...],
+    connectors: list[ConnectorConfig],
+) -> tuple[ToolResult, Evaluation | None]:
+    """Evaluate every document of a plan: the result for the model, and the table.
+
+    Invalid arguments become an error result, like those of the other tools.
+    ``complete`` makes one model call; its ``retry_on`` errors are tried again
+    and then cost only the document they happened on.
+    """
+    plan = await _plan(TOOL_NAME, raw_args, repo, ctx)
+    if isinstance(plan, ToolResult):
+        return plan, None
+    columns, filters, docs = plan.columns, plan.filters, plan.docs
     result = Evaluation(columns, matched=len(docs))
     # Scans without recognized text cannot contain the words, so nobody would miss them.
     unsearchable = {**filters, "contains": None, "without_text": True}
     result.without_text = await asyncio.to_thread(repo.count_listed, **unsearchable)
-    run = _Run(repo, complete, retry_on, task, columns, connectors)
+    run = _Run(repo, complete, retry_on, plan.task, columns, connectors)
     outcomes: dict[int, tuple[str, list[dict[str, Any]]]] = {}
     queue = iter(enumerate(docs))
     progress(0, len(docs))

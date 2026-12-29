@@ -148,6 +148,15 @@ export interface EvaluationRow extends EvaluationDocument {
   duplicate: boolean;
 }
 
+/** The model's offer to evaluate every matching document; nothing was evaluated yet. */
+export interface EvaluationOffer {
+  documents: number;
+  /** A rough estimate. */
+  tokens: number;
+  /** Sent back unchanged to run it. */
+  plan: Record<string, unknown>;
+}
+
 /** What "Evaluate all" found: every entry, the totals, and what was (not) read. */
 export interface Evaluation {
   columns: { name: string; type: "text" | "date" | "amount" }[];
@@ -171,8 +180,9 @@ export interface QueryResponse {
   tool_calls: ToolCall[];
   /** Why each LLM call stopped, in order (e.g. "tool_use", "end_turn", "max_tokens"). */
   stop_reasons: string[];
-  /** The tables of a question asked with "Evaluate all" (missing: an older backend). */
+  /** The table of an accepted offer (missing: an older backend). */
   evaluations?: Evaluation[];
+  evaluation_offer?: EvaluationOffer | null;
 }
 
 /** The `start` event of POST /query/stream. */

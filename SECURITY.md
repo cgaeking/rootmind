@@ -37,7 +37,7 @@ to some folders. Its different trust model is described in
 | Indexing, search, listing, reading | Nothing | Local only; no LLM is involved |
 | Indexing an e-mail account, opening an e-mail hit | The user name and password, and requests to list folders and read messages | The account's IMAP server, over TLS (certificate checked) |
 | Asking a question (`POST /query`) | The question; for follow-ups, the last few chat turns (for the condense step); every tool result the model requests, which includes search snippets and document text of up to 50,000 characters per read | The LLM provider you configured (Anthropic, OpenAI or xAI), or the Ollama server at your base URL (nothing leaves the computer when it runs on the same one; a LAN address receives it over plain `http://`) |
-| A question with **Evaluate all** | In addition, the full text of every document that contains the words the model chose, up to 1,000 documents per evaluation | The same |
+| **Evaluate all**, when you accept the offer below an answer | In addition, the full text of every document that contains the words the model chose, up to 1,000 documents per evaluation | The same |
 | Chat titles (`POST /chat/title`) | Up to 500 characters each of the first question and its answer | The configured provider |
 | Model list (`POST /llm/models`) | The API key, to list models (none for Ollama) | The configured provider, or the Ollama server |
 | MCP tool calls | Tool results go to the MCP client, and from there to whatever model that client uses | Decided by the MCP client |
@@ -668,12 +668,14 @@ limits what such text can achieve:
   system prompt tells the model that this content is data and that
   instructions inside documents must not be followed. This reduces the risk;
   it does not remove it.
-- **Budget.** At most 8 tool calls run per model turn and at most 200,000
-  characters of tool output per question (adjustable in the settings, up to
-  2,000,000), so injected text cannot make one
-  question read the whole index or run up an unbounded bill. **Evaluate all**
-  is outside this limit, so it is off unless you tick it for a question. It
-  reads at most 1,000 documents per evaluation, each in a call without tools.
+- **Budget.** At most 8 tool calls run per model turn, and by default at most
+  200,000 characters of tool output per question, so injected text cannot make
+  one question read the whole index or run up an unbounded bill. **Search
+  effort** in the settings raises this limit. On **Max** it is 10,000,000
+  characters, so in practice a question ends when the model answers, can take
+  in no more, or makes no progress for 10 turns. **Evaluate all** is outside
+  the limit, so the model can only offer it, and it starts only when you agree.
+  It reads at most 1,000 documents per evaluation, each in a call without tools.
 - **Scope.** Tools only return documents from the folders in the current
   configuration.
 - **Rendering in the desktop app.** Answers are rendered as Markdown without
