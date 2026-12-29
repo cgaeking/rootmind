@@ -103,7 +103,7 @@ Details.
 es bei Bedarf):
 
 ```bash
-uv tool install "git+https://github.com/cgaeking/rootmind@v2.16.0#subdirectory=backend"
+uv tool install "git+https://github.com/cgaeking/rootmind@v2.17.0#subdirectory=backend"
 rootmind --help        # api, index, mcp, mcp-http, service, status, folders, search, ask, ...
 ```
 
