@@ -190,6 +190,22 @@ def test_partial_update_keeps_folders_and_keys(api, rlm_home):
     assert api.get("/statistics").json()["indexed_documents"] == before == 7
 
 
+def test_the_reasoning_effort_is_saved(api, rlm_home):
+    """The setting was accepted but dropped, so it stayed at "auto"."""
+    sync_app_state()
+    saved = api.post("/config", json={"llm": {"reasoning_effort": "high"}})
+    assert saved.status_code == 200, saved.text
+    assert api.get("/config").json()["llm"]["reasoning_effort"] == "high"
+
+    assert _saved(rlm_home)["llm"]["reasoning_effort"] == "high"
+
+    # Saving something else keeps it.
+    assert api.post("/config", json={"llm": {"max_iterations": 20}}).status_code == 200
+    assert api.get("/config").json()["llm"]["reasoning_effort"] == "high"
+
+    assert api.post("/config", json={"llm": {"reasoning_effort": "a lot"}}).status_code == 422
+
+
 def test_question_budget_is_saved_applied_and_bounded(api, rlm_home):
     sync_app_state()
     llm = api.get("/config").json()["llm"]
