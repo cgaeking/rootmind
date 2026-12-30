@@ -4,6 +4,8 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+## [2.17.1] - 2026-12-30
+
 ### Fixed
 
 - Status: the numbers appear at once, however many documents are indexed. Until now, every visit read the text of all documents again. After the update, the first indexing run prepares this once ([#210](https://github.com/cgaeking/rootmind/issues/210)).
