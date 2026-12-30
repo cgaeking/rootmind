@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import re
+from collections import Counter
 from collections.abc import Callable, Collection
 from datetime import datetime
 from pathlib import Path
@@ -428,6 +429,23 @@ class DocumentRepository:
             )
 
             conn.commit()
+
+    def ensure_statistics_index(self) -> None:
+        """Add the index behind :meth:`get_statistics` to a database that lacks it.
+
+        Building it reads every document once, which can take long in a large
+        database: a sync does it in the background, not the start of the service.
+        """
+        with self.engine.connect() as conn:
+            if conn.scalar(
+                text("SELECT 1 FROM sqlite_master WHERE name = 'idx_documents_statistics'")
+            ):
+                return
+        # The same read first, without the write lock: the build then finds the
+        # data in the file cache and holds up text recognition only briefly.
+        self.get_statistics()
+        index = next(i for i in Document.__table__.indexes if i.name == "idx_documents_statistics")
+        index.create(self.engine, checkfirst=True)
 
     def _get_session(self) -> Session:
         """Get a new database session."""
@@ -1631,22 +1649,20 @@ class DocumentRepository:
         text, often megabytes) for every row, which makes this query very slow.
         """
         with self._get_session() as session:
-            query = (
-                select(
-                    Document.id,
-                    Document.file_name,
-                    Document.file_path,
-                    Document.file_type,
-                    Document.size_bytes,
-                    Document.connector_name,
-                    Document.indexed_at,
-                )
-                .where(Document.status == "indexed")
-                .order_by(Document.indexed_at.desc(), Document.id)
-                .limit(limit)
-            )
+            # INDEXED BY, which SQLAlchemy cannot express: on its own, SQLite may
+            # read and sort every document instead of the newest few.
+            scope = "" if connector_names is None else "AND connector_name IN :names"
+            query = text(
+                "SELECT id, file_name, file_path, file_type, size_bytes, connector_name, indexed_at "  # noqa: S608 (fixed text)
+                "FROM documents INDEXED BY idx_documents_indexed_at "
+                f"WHERE status = 'indexed' {scope} "
+                "ORDER BY indexed_at DESC, id LIMIT :limit"
+            ).bindparams(limit=limit)
             if connector_names is not None:
-                query = query.where(Document.connector_name.in_(sorted(connector_names)))
+                query = query.bindparams(
+                    bindparam("names", sorted(connector_names), expanding=True)
+                )
+            query = query.columns(indexed_at=Document.indexed_at.type)
             rows = session.execute(query).all()
             return [
                 {
@@ -1668,7 +1684,9 @@ class DocumentRepository:
     ) -> int:
         """Count documents with optional filters."""
         with self._get_session() as session:
-            query = select(func.count(Document.id))
+            # count(*), not count(id): the id is in no other index, so counting
+            # it reads every document.
+            query = select(func.count()).select_from(Document)
 
             if connector_name:
                 query = query.where(Document.connector_name == connector_name)
@@ -1679,73 +1697,41 @@ class DocumentRepository:
 
     def get_statistics(self, connector_names: Collection[str] | None = None) -> dict[str, Any]:
         """Get database statistics, optionally only of the documents of ``connector_names``."""
-
-        def scoped(query):
-            if connector_names is None:
-                return query
-            return query.where(Document.connector_name.in_(sorted(connector_names)))
-
+        # One pass over idx_documents_statistics, which holds all these columns.
+        query = select(
+            Document.connector_name,
+            Document.status,
+            Document.file_type,
+            func.count(),
+            func.coalesce(func.sum(Document.size_bytes), 0),
+            func.coalesce(func.sum(Document.content_length), 0),
+        ).group_by(Document.connector_name, Document.status, Document.file_type)
+        if connector_names is not None:
+            query = query.where(Document.connector_name.in_(sorted(connector_names)))
         with self._get_session() as session:
-            total = session.scalar(scoped(select(func.count(Document.id)))) or 0
-            indexed = (
-                session.scalar(
-                    scoped(select(func.count(Document.id)).where(Document.status == "indexed"))
-                )
-                or 0
-            )
-            errors = (
-                session.scalar(
-                    scoped(select(func.count(Document.id)).where(Document.status == "error"))
-                )
-                or 0
-            )
+            rows = session.execute(query).all()
 
-            total_size = (
-                session.scalar(
-                    scoped(
-                        select(func.sum(Document.size_bytes)).where(Document.status == "indexed")
-                    )
-                )
-                or 0
-            )
-
-            total_content = (
-                session.scalar(
-                    scoped(
-                        select(func.sum(Document.content_length)).where(
-                            Document.status == "indexed"
-                        )
-                    )
-                )
-                or 0
-            )
-
-            # File types breakdown
-            file_types = session.execute(
-                scoped(
-                    select(Document.file_type, func.count(Document.id)).where(
-                        Document.status == "indexed"
-                    )
-                ).group_by(Document.file_type)
-            ).all()
-
-            connectors = session.execute(
-                scoped(
-                    select(Document.connector_name, func.count(Document.id)).where(
-                        Document.status == "indexed"
-                    )
-                ).group_by(Document.connector_name)
-            ).all()
-
-            return {
-                "total_documents": total,
-                "indexed_documents": indexed,
-                "error_documents": errors,
-                "total_size_bytes": total_size,
-                "total_content_chars": total_content,
-                "file_types": dict(file_types),
-                "connectors": dict(connectors),
-            }
+        total = errors = total_size = total_content = 0
+        file_types: Counter[str] = Counter()
+        connectors: Counter[str] = Counter()
+        for connector, status, file_type, count, size, content in rows:
+            total += count
+            if status == "error":
+                errors += count
+            elif status == "indexed":
+                total_size += size
+                total_content += content
+                file_types[file_type] += count
+                connectors[connector] += count
+        return {
+            "total_documents": total,
+            "indexed_documents": connectors.total(),
+            "error_documents": errors,
+            "total_size_bytes": total_size,
+            "total_content_chars": total_content,
+            "file_types": dict(file_types),
+            "connectors": dict(connectors),
+        }
 
     # Sync Status Methods
 

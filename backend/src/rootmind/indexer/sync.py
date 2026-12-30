@@ -195,6 +195,10 @@ class SyncManager:
         """Sync body; the caller holds the running flag."""
         start_time = datetime.now()
         self._prune_removed_connectors()
+        try:
+            self.db.ensure_statistics_index()
+        except Exception as e:  # only the statistics stay slow; the next sync tries again
+            logger.warning(f"Could not build the statistics index: {e}")
 
         if connector_name:
             results = {connector_name: self.indexer.index_connector(connector_name, force=full)}
