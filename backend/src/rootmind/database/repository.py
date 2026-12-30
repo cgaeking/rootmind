@@ -1649,28 +1649,20 @@ class DocumentRepository:
         text, often megabytes) for every row, which makes this query very slow.
         """
         with self._get_session() as session:
-            # The "+" keeps SQLite from using the indexes on these columns: it
-            # would read and sort every document instead of the newest few.
-            query = (
-                select(
-                    Document.id,
-                    Document.file_name,
-                    Document.file_path,
-                    Document.file_type,
-                    Document.size_bytes,
-                    Document.connector_name,
-                    Document.indexed_at,
-                )
-                .where(text("+documents.status = 'indexed'"))
-                .order_by(Document.indexed_at.desc(), Document.id)
-                .limit(limit)
-            )
+            # INDEXED BY, which SQLAlchemy cannot express: on its own, SQLite may
+            # read and sort every document instead of the newest few.
+            scope = "" if connector_names is None else "AND connector_name IN :names"
+            query = text(
+                "SELECT id, file_name, file_path, file_type, size_bytes, connector_name, indexed_at "  # noqa: S608 (fixed text)
+                "FROM documents INDEXED BY idx_documents_indexed_at "
+                f"WHERE status = 'indexed' {scope} "
+                "ORDER BY indexed_at DESC, id LIMIT :limit"
+            ).bindparams(limit=limit)
             if connector_names is not None:
-                query = query.where(
-                    text("+documents.connector_name IN :names").bindparams(
-                        bindparam("names", sorted(connector_names), expanding=True)
-                    )
+                query = query.bindparams(
+                    bindparam("names", sorted(connector_names), expanding=True)
                 )
+            query = query.columns(indexed_at=Document.indexed_at.type)
             rows = session.execute(query).all()
             return [
                 {
