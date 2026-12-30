@@ -430,6 +430,61 @@ def test_statistics(filled):
     stats = filled.get_statistics()
     assert stats["total_documents"] == stats["indexed_documents"] == 7
     assert stats["file_types"] == {"txt": 6, "md": 1}
+    assert stats["connectors"] == {"docs": 6, "other": 1}
+
+
+def test_statistics_count_failed_documents_only_as_errors(repo):
+    _add(repo, "a.txt", "12345")
+    repo.upsert_document(
+        "docs", "b.pdf", "b.pdf", "pdf", size_bytes=99, status="error", error_message="damaged"
+    )
+    stats = repo.get_statistics(connector_names={"docs"})
+    assert (stats["total_documents"], stats["indexed_documents"]) == (2, 1)
+    assert stats["error_documents"] == 1
+    assert stats["total_content_chars"] == 5
+    assert stats["file_types"] == {"txt": 1}
+    assert repo.get_statistics(connector_names=set())["total_documents"] == 0
+
+
+def _plans(repo, call):
+    """The query plans of the SELECTs that ``call`` runs."""
+    queries = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        queries.append((statement, parameters))
+
+    event.listen(repo.engine, "before_cursor_execute", record)
+    try:
+        call()
+    finally:
+        event.remove(repo.engine, "before_cursor_execute", record)
+    with repo.engine.connect() as conn:
+        return [
+            row[3]
+            for statement, parameters in queries
+            for row in conn.exec_driver_sql(f"EXPLAIN QUERY PLAN {statement}", parameters)
+        ]
+
+
+def test_status_page_queries_do_not_read_every_document(filled):
+    """An older database gets the index; then the numbers come from indexes alone."""
+    before = filled.get_statistics()
+    with filled.engine.begin() as conn:
+        conn.execute(text("DROP INDEX idx_documents_statistics"))
+    filled.ensure_statistics_index()
+    filled.ensure_statistics_index()  # nothing left to do
+
+    assert filled.get_statistics() == before
+    for call in (
+        filled.get_statistics,
+        lambda: filled.get_statistics(connector_names={"docs", "other"}),
+        filled.count_documents,
+        lambda: filled.count_documents(status="indexed"),
+    ):
+        plans = _plans(filled, call)
+        assert plans and all("COVERING INDEX" in p for p in plans), plans
+    recent = _plans(filled, lambda: filled.recent_documents(5, connector_names={"docs", "other"}))
+    assert any("idx_documents_indexed_at" in p for p in recent), recent
 
 
 # --- deletes and pruning --------------------------------------------------------------------

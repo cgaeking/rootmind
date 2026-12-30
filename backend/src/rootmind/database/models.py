@@ -66,6 +66,17 @@ class Document(Base):
         Index("idx_documents_file_name", "file_name"),
         # Speeds up "recently indexed" queries (ORDER BY indexed_at DESC).
         Index("idx_documents_indexed_at", "indexed_at"),
+        # Everything get_statistics() needs. In the table these columns lie
+        # behind the text, so without it every count reads all the texts. An
+        # existing database gets it from ensure_statistics_index().
+        Index(
+            "idx_documents_statistics",
+            "connector_name",
+            "status",
+            "file_type",
+            "size_bytes",
+            "content_length",
+        ),
     )
 
     def to_dict(self, include_content: bool = False) -> dict[str, Any]:
