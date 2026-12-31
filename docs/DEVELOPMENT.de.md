@@ -474,6 +474,7 @@ backend/
     tracing/               optionales Tracing der Agenten-Schleife: lokales JSONL, Langfuse-Export
     mcp_stdio.py           MCP-Server über stdio
     mcp_http.py            MCP-Server über HTTP mit Bearer-Token
+    document_files.py, document_viewer.py  Originaldokumente in MCP-Programmen anzeigen
     api/                   REST-API (FastAPI)
     auth.py, access.py     REST-Token; Schnittstelle der Ordner-Zugriffsregeln
     winaccess.py           Ordner-Zugriffsregeln des Windows-Dienstes (AuthZ)

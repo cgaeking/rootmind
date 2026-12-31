@@ -451,6 +451,7 @@ backend/
     tracing/               optional tracing of the agent loop: local JSONL, Langfuse export
     mcp_stdio.py           MCP server over stdio
     mcp_http.py            MCP server over HTTP with a bearer token
+    document_files.py, document_viewer.py  original documents shown in MCP clients
     api/                   REST API (FastAPI)
     auth.py, access.py     REST token handling; folder access policy interface
     winaccess.py           folder access policy of the Windows service (AuthZ)

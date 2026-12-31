@@ -4,6 +4,10 @@ All notable changes to RootMind are documented in this file. The format is based
 
 ## [Unreleased]
 
+### Added
+
+- MCP (prototype): Claude can show the original document or e-mail attachment in the chat, page by page, with a button to save it. Off until you tick **Open documents in the chat** under Settings → MCP, because anyone with the MCP token then gets the files, not only their text ([#209](https://github.com/cgaeking/rootmind/issues/209)).
+
 ## [2.17.1] - 2026-12-30
 
 ### Fixed

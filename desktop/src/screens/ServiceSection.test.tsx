@@ -24,6 +24,7 @@ vi.mock("../api/backend", async (importOriginal) => ({
 // Local / Remote is tested in McpReach.test.tsx; here only where it appears.
 vi.mock("../api/rlm", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/rlm")>()),
+  getOpenDocuments: vi.fn(async () => ({ enabled: false })),
   getRemoteAccess: vi.fn(),
   updateRemoteAccess: vi.fn(),
 }));

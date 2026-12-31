@@ -315,6 +315,11 @@ class McpHttpConfig(BaseModel):
     # Browser origins accepted besides loopback (added to MCP_ALLOWED_ORIGINS).
     allowed_origins: list[str] = Field(default_factory=list)
     network: McpNetworkConfig = Field(default_factory=McpNetworkConfig)
+    # Clients may show and save the original files, not only read their text
+    # (see rootmind.document_files). Set with the backend's port, which the MCP
+    # server asks for the files.
+    open_documents: bool = False
+    backend_port: int | None = Field(None, ge=1, le=65535)
 
     @field_validator("tokens")
     @classmethod
@@ -664,7 +669,12 @@ def _drop_folders_from_token_scopes(raw: dict, removed: set[str]) -> None:
 
 
 def save_mcp_tokens(tokens: list[dict], config_path: str | Path | None = None) -> AppConfig:
-    """Replace ``mcp_http.tokens`` in the config file; everything else is kept.
+    """Replace ``mcp_http.tokens`` in the config file (see :func:`save_mcp_http`)."""
+    return save_mcp_http({"tokens": tokens}, config_path)
+
+
+def save_mcp_http(changes: dict, config_path: str | Path | None = None) -> AppConfig:
+    """Set keys of ``mcp_http`` in the config file; everything else is kept.
 
     The MCP server re-reads the file when it changes, so a new or revoked
     token takes effect with the next request. Validated before writing, with a
@@ -680,7 +690,7 @@ def save_mcp_tokens(tokens: list[dict], config_path: str | Path | None = None) -
         raw = AppConfig().model_dump(mode="json")
     section = raw.get("mcp_http")
     raw["mcp_http"] = section = dict(section) if isinstance(section, dict) else {}
-    section["tokens"] = tokens
+    section.update(changes)
     config = AppConfig.model_validate(raw)
     text = yaml.safe_dump(raw, allow_unicode=True, sort_keys=False, default_flow_style=False)
     if path.exists():

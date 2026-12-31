@@ -56,6 +56,7 @@ from ..rlm_engine.engine import (
     provider_error,
 )
 from .mail import add_mail_routes
+from .mcp_files import add_mcp_file_routes
 
 logger = logging.getLogger(__name__)
 
@@ -673,6 +674,7 @@ def create_router(app_state: Any) -> APIRouter:
         return {"doc_id": doc_id, "abs_path": str(abs_path)}
 
     add_mail_routes(router, app_state, configured_meta)
+    add_mcp_file_routes(router, app_state, configured_meta)
 
     @router.get("/statistics", tags=["Documents"])
     def get_statistics():

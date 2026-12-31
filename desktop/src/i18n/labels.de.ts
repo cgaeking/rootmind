@@ -156,6 +156,9 @@ export const labels = {
     local: "Lokal",
     localHint: "Programme auf diesem Computer: Claude Desktop, Claude Code, ein lokales n8n.",
     remote: "Remote / Öffentlicher Zugang mit ngrok",
+    documents: "Dokumente im Chat öffnen",
+    documentsHint:
+      "Programme können die Originaldateien anzeigen und speichern. Wer das MCP-Token hat, bekommt dann auch die Dateien, nicht nur ihren Text.",
     clientsLink: "MCP aus Claude, n8n und anderen Programmen erreichen",
     ngrokLink: "Kostenlosen ngrok Authtoken und Domain holen",
     claudeLink: "RootMind in Claude im Web und auf dem Handy nutzen",

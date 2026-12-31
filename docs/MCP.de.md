@@ -64,6 +64,19 @@ Der stdio-Server ist für eine Installation aus dem Quellcode oder mit uv und
 eigener `config.yaml` gedacht (siehe
 [3. Die Tools aus einem MCP-Client nutzen](DEVELOPMENT.de.md#3-die-tools-aus-einem-mcp-client-nutzen)).
 
+### Dokumente im Chat öffnen
+
+Setze unter Einstellungen → MCP den Haken bei **Dokumente im Chat öffnen**,
+beginne einen neuen Chat und bitte Claude, ein Dokument zu zeigen. Programme,
+die MCP Apps unterstützen, zeigen PDFs und Bilder Seite für Seite, mit einem
+Knopf zum Speichern; andere Dateitypen lassen sich nur speichern. Dateien
+dürfen bis zu 25 MB groß sein. E-Mail-Anhänge werden live vom Mailserver geholt.
+
+Das ist anfangs aus: Solange es an ist, bekommt jeder mit einem MCP-Token die
+Originaldateien der Ordner, die dieses Token sieht, nicht nur ihren Text. Was
+die Ansicht zeigt oder speichert, läuft über den Anbieter des Programms und
+beim Fernzugriff auch über ngrok.
+
 ### MCP von n8n aus erreichen
 
 Nutze in n8n den Knoten **MCP Client Tool** mit den Werten, die

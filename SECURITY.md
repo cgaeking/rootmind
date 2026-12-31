@@ -161,6 +161,15 @@ Remaining risks:
 Never bind the REST API to a network interface. If you need remote access,
 use the MCP HTTP server.
 
+### Original documents over MCP
+
+Off by default (`mcp_http.open_documents`). While it is on, MCP tokens open the
+original files of the folders they see. The MCP service's account still cannot
+read the folders or the e-mail passwords: it asks the backend on 127.0.0.1 for
+one document at a time, with an HMAC over the document ID and the time that is
+valid for 60 seconds and for no other route. The files stay in memory for five
+minutes and are not written to disk.
+
 ### Background service
 
 The RootMind service (`RootMind-Backend`) is the desktop app's backend. It

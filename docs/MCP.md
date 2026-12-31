@@ -58,6 +58,19 @@ the installed app: it cannot open the service's index. The stdio server is
 meant for a source or uv setup with its own `config.yaml` (see
 [3. Use the tools from an MCP client](DEVELOPMENT.md#3-use-the-tools-from-an-mcp-client)).
 
+### Open documents in the chat
+
+Tick **Open documents in the chat** under Settings → MCP, start a new chat and
+ask Claude to show a document. Clients that support MCP Apps show PDFs and
+images page by page, with a button to save the file; other types can only be
+saved. Files may have up to 25 MB. E-mail attachments are fetched live from the
+mail server.
+
+It is off by default: while it is on, anyone with an MCP token can get the
+original files of the folders that token sees, not only their text. What the
+view shows or saves passes through the client's provider, and through ngrok
+with remote access.
+
 ### Reach MCP from n8n
 
 Use n8n's **MCP Client Tool** node with the values that Settings → RootMind
