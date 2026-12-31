@@ -45,6 +45,7 @@ from ..auth import PROOF_PATH, TokenError, check_bearer, proof_response
 from ..config import MAIL_TYPE, AppConfig, app_home, get_config
 from ..connectors import LocalConnector
 from ..database import DocumentRepository
+from ..document_files import FILES_PATH, SIGNATURE_HEADER
 from ..indexer import Indexer, SyncManager
 from ..mail import MailConnector
 from .routes import create_router
@@ -55,6 +56,7 @@ logger = logging.getLogger(__name__)
 # and version (and whether auth is on), and the liveness check.
 OPEN_PATHS = frozenset({"/", "/health"})
 OPEN_METHODS = frozenset({"GET", "HEAD"})
+_SIGNATURE = SIGNATURE_HEADER.lower().encode("ascii")
 
 # Host header values accepted by the API (port is ignored by the middleware).
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "tauri.localhost"]
@@ -412,6 +414,8 @@ class BearerAuthMiddleware:
     - HTTP: ``GET``/``HEAD`` on ``/`` and ``/health`` pass without a token.
       ``GET /proof?nonce=...`` is answered here, without a token, with the
       proof that this server knows it (:func:`rootmind.auth.token_proof`).
+      ``GET /mcp/files/...`` passes with a signature: that route checks a signature of its
+      own (:mod:`rootmind.document_files`).
       Everything else without the right token gets 401 with
       ``WWW-Authenticate: Bearer``.
     - WebSocket: the handshake is refused (close code 1008) without the token.
@@ -428,6 +432,11 @@ class BearerAuthMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             if scope["method"] in OPEN_METHODS and scope["path"] in OPEN_PATHS:
+                await self.app(scope, receive, send)
+                return
+            signed = any(name == _SIGNATURE for name, _value in scope["headers"])
+            if signed and scope["method"] == "GET" and scope["path"].startswith(FILES_PATH):
+                # The MCP server has no REST token; the route checks its signature.
                 await self.app(scope, receive, send)
                 return
             if scope["method"] == "GET" and scope["path"] == PROOF_PATH:

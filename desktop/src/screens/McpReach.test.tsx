@@ -14,6 +14,8 @@ import { resetStore } from "../test/helpers";
 
 vi.mock("../api/rlm", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/rlm")>()),
+  getOpenDocuments: vi.fn(),
+  setOpenDocuments: vi.fn(),
   getRemoteAccess: vi.fn(),
   updateRemoteAccess: vi.fn(),
 }));
@@ -58,6 +60,8 @@ const onUseService = vi.fn();
 
 beforeEach(() => {
   resetStore();
+  vi.mocked(rlm.getOpenDocuments).mockReset().mockResolvedValue({ enabled: false });
+  vi.mocked(rlm.setOpenDocuments).mockReset();
   vi.mocked(rlm.getRemoteAccess).mockReset();
   vi.mocked(rlm.updateRemoteAccess).mockReset();
   vi.mocked(openExternal).mockClear();
@@ -91,6 +95,25 @@ const remoteBox = () =>
   screen.getByRole("checkbox", { name: /^Remote/ }) as HTMLInputElement;
 
 describe("McpReach", () => {
+  it("turns opening documents on and off, and hides it when the server lacks it", async () => {
+    vi.mocked(rlm.getRemoteAccess).mockResolvedValue(remoteInfo());
+    vi.mocked(rlm.setOpenDocuments).mockImplementation(async (enabled) => ({ enabled }));
+    renderReach();
+    const box = (await screen.findByRole("checkbox", {
+      name: /^Open documents/,
+    })) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    await waitFor(() => expect(box.checked).toBe(true));
+    expect(rlm.setOpenDocuments).toHaveBeenLastCalledWith(true);
+    cleanup();
+
+    vi.mocked(rlm.getOpenDocuments).mockRejectedValue(new ApiError(404, "Not Found"));
+    renderReach();
+    await waitFor(() => expect(rlm.getOpenDocuments).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("checkbox", { name: /^Open documents/ })).toBeNull();
+  });
+
   it("always shows Local; the Remote setup shows only while Remote is ticked", async () => {
     vi.mocked(rlm.getRemoteAccess).mockResolvedValue(remoteInfo());
     renderReach();

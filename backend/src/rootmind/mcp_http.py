@@ -83,7 +83,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from . import __version__, auth, tools
+from . import __version__, auth, document_viewer, tools
 from .auth import TokenError, token_fingerprint
 from .config import (
     DEFAULT_MCP_TOKEN_NAME,
@@ -97,6 +97,7 @@ from .config import (
     load_config,
 )
 from .database.repository import DocumentRepository
+from .document_files import FileCache
 
 logger = logging.getLogger("rootmind.mcp_http")
 
@@ -359,6 +360,7 @@ def create_app(
         connectors=[],
         named=_named_tokens(initial),
         mcp=initial,
+        files=FileCache(),
     )
     allowed_lock = threading.Lock()
 
@@ -367,6 +369,8 @@ def create_app(
         state.connectors = list(cfg.connectors)
         state.folders = tools.folder_labels(cfg.connectors)
         state.mcp = cfg.mcp_http
+        if not cfg.mcp_http.open_documents:
+            state.files.clear()
         state.named = _named_tokens(cfg.mcp_http)
 
     def current_allowed() -> frozenset[str] | None:
@@ -545,16 +549,31 @@ def create_app(
             # instructions name the folders as they are now (and only those
             # this token may see).
             allowed = await asyncio.to_thread(scope_for, identity)
+            capabilities: dict[str, Any] = {"tools": {"listChanged": False}}
+            instructions = tools.server_instructions(labels_for(allowed))
+            if state.mcp.open_documents:
+                capabilities["resources"] = {}
+                instructions += document_viewer.INSTRUCTIONS
             return {
                 "protocolVersion": _negotiate_version(params),
-                "capabilities": {"tools": {"listChanged": False}},
+                "capabilities": capabilities,
                 "serverInfo": {"name": SERVER_NAME, "version": __version__},
-                "instructions": tools.server_instructions(labels_for(allowed)),
+                "instructions": instructions,
             }
         if method in ("ping", "initialized", "notifications/initialized"):
             return {}
         if method == "tools/list":
-            return {"tools": tools.mcp_tools()}
+            viewer = document_viewer.mcp_tools() if state.mcp.open_documents else []
+            return {"tools": tools.mcp_tools() + viewer}
+        if state.mcp.open_documents:
+            if method == "resources/list":
+                return {"resources": document_viewer.resources()}
+            if method == "resources/templates/list":
+                return {"resourceTemplates": []}
+            if method == "resources/read":
+                if params.get("uri") != document_viewer.VIEWER_URI:
+                    raise JsonRpcError(-32002, "Resource not found")
+                return document_viewer.read_resource()
         if method == "tools/call":
             name = params.get("name")
             if not isinstance(name, str) or not name:
@@ -563,6 +582,19 @@ def create_app(
                 logger.info("Tool call: %s", name)
             else:
                 logger.info("Tool call: %s (token %s)", name, identity.name)
+
+            if name in document_viewer.NAMES and state.mcp.open_documents:
+                return await asyncio.to_thread(
+                    lambda: document_viewer.call(
+                        name,
+                        _tool_arguments(params),
+                        state.repo,
+                        scope_for(identity),
+                        state.files,
+                        state.mcp.backend_port,
+                        token.strip(),
+                    )
+                )
 
             def run_tool(arguments: dict[str, Any] | str | None) -> tools.ToolResult:
                 ctx = tools.ToolContext(

@@ -211,6 +211,14 @@ export const listLlmModels = (body: {
   });
 
 /** Remote access (an ngrok tunnel to MCP over HTTP, run by the RootMind service). */
+/** Whether MCP clients may show and save original files. */
+export const getOpenDocuments = () => api<{ enabled: boolean }>("/mcp/documents");
+export const setOpenDocuments = (enabled: boolean) =>
+  api<{ enabled: boolean }>("/mcp/documents", {
+    method: "POST",
+    body: JSON.stringify({ enabled }),
+  });
+
 export const getRemoteAccess = () => api<RemoteAccessInfo>("/remote-access");
 
 /** Change remote access; the authtoken is write-only (see RemoteAccessChange). */

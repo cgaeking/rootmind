@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { labels } from "../i18n/labels";
-import { getRemoteAccess, updateRemoteAccess } from "../api/rlm";
+import {
+  getOpenDocuments,
+  getRemoteAccess,
+  setOpenDocuments,
+  updateRemoteAccess,
+} from "../api/rlm";
 import type { RemoteAccessChange, RemoteAccessInfo } from "../types/api";
 import {
   REMOTE_POLL_MS,
@@ -108,6 +113,50 @@ function Endpoint({
         {copied === "token" ? labels.common.copied : labels.service.copyToken}
       </Button>
     </Row>
+  );
+}
+
+/** Whether MCP clients may open the original files; hidden when the server does not offer it. */
+function OpenDocuments({ disabled }: { disabled: boolean }) {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    getOpenDocuments().then(
+      (answer) => current && setEnabled(answer.enabled),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  async function change(on: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      setEnabled((await setOpenDocuments(on)).enabled);
+    } catch (e) {
+      setError(labels.remote.failed(message(e)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (enabled === null) return null;
+  return (
+    <>
+      <Option
+        checked={enabled}
+        label={labels.reach.documents}
+        hint={labels.reach.documentsHint}
+        disabled={disabled || busy}
+        onToggle={(on) => void change(on)}
+      />
+      {error && <Banner tone="err">{error}</Banner>}
+    </>
   );
 }
 
@@ -394,6 +443,8 @@ export function McpReach({
           </>
         )}
       </Option>
+
+      {serviceInUse && <OpenDocuments disabled={disabled} />}
 
       {confirming && (
         <Dialog
